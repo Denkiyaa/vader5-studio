@@ -1,0 +1,13 @@
+[Unit]
+Description=Vader 5 Studio - Flydigi Vader 5 Pro driver
+Documentation=file:///usr/share/doc/vader5-studio/README.md
+
+[Service]
+ExecStart=/usr/bin/vader5-studio daemon
+# Çökerse kumandayı çekirdek sürücüsüne geri verir.
+ExecStopPost=-/usr/bin/vader5-studio reset
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

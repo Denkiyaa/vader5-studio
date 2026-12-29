@@ -1,0 +1,21 @@
+pkgname=vader5-studio
+pkgver=1.1.1
+pkgrel=1
+pkgdesc="Flydigi Vader 5 Pro driver with a Turkish settings app: remapping, macros, gyro, rumble, lights, per-game profiles"
+arch=('any')
+license=('GPL-3.0-or-later')
+depends=('python' 'python-evdev' 'python-pyusb' 'pyside6' 'qt6-svg' 'systemd' 'hicolor-icon-theme')
+install=vader5-studio.install
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm644 -t "$pkgdir/usr/lib/vader5-studio/vader5studio" vader5studio/*
+  install -Dm755 packaging/launcher "$pkgdir/usr/bin/vader5-studio"
+  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" packaging/70-vader5-studio.rules
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" packaging/vader5-studio.service
+  install -Dm644 -t "$pkgdir/usr/share/applications" packaging/vader5-studio.desktop
+  install -Dm644 vader5studio/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vader5-studio.svg"
+  install -Dm644 -t "$pkgdir/usr/share/doc/vader5-studio" README.md
+}

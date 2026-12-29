@@ -1,0 +1,9 @@
+# Oturumu açık olan kullanıcıya Flydigi Vader 5 Pro ve sanal kol için erişim verir.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="37d7", ATTR{idProduct}=="2401", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="37d7", ATTRS{idProduct}=="2401", TAG+="uaccess"
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+# Steam'in gyrosunu okuduğu sanal DualSense Edge
+KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"
+KERNEL=="hidraw*", KERNELS=="*054C:0DF2*", TAG+="uaccess"
+# C ve Z'nin bastığı sanal dokunmatik yüzey masaüstünde fare gibi davranmasın
+SUBSYSTEM=="input", ATTRS{uniq}=="02:d5:a7:c4:35:01", ENV{LIBINPUT_IGNORE_DEVICE}="1"

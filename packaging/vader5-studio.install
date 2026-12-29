@@ -1,0 +1,22 @@
+_udev() {
+  udevadm control --reload || true
+  modprobe -qa uinput uhid || true
+  udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid || true
+  udevadm trigger --subsystem-match=usb --attr-match=idVendor=37d7 || true
+  udevadm trigger --subsystem-match=hidraw || true
+}
+
+post_install() {
+  _udev
+  echo ">>> Uygulama menüsünden 'Vader 5 Studio'yu aç; sürücü ilk açılışta kendiliğinden başlar."
+  echo ">>> Bu kumanda için kurulu başka sürücü varsa önce onu kaldır."
+}
+
+post_upgrade() {
+  _udev
+  echo ">>> Yeni sürüme geçmek için: systemctl --user restart vader5-studio"
+}
+
+post_remove() {
+  udevadm control --reload || true
+}
