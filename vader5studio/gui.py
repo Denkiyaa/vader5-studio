@@ -1,4 +1,4 @@
-"""Ana pencere, tepsi simgesi ve arayüzün başlatılması."""
+"""Main window, tray icon and GUI startup."""
 
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ from .client import Client, Settings, service
 from .widgets import ACCENT, BG, CARD, DIM, OK, STYLE, TEXT, WARN, Check, Combo, label
 
 PROBLEMS = {
-    "no_device": "Kumanda bulunamadı. Alıcıyı ya da kabloyu tak ve kumandayı aç.",
-    "silent": "Alıcı takılı ama kumanda yanıt vermiyor. Kumandayı açmak için Home tuşuna bas.",
-    "starting": "Kumanda hazırlanıyor…",
-    "permission": "Kumandaya erişim izni yok. Alıcıyı çıkarıp yeniden tak; düzelmezse oturumu kapatıp aç.",
-    "uinput": "Sanal kol oluşturulamadı (/dev/uinput izni yok). Oturumu kapatıp aç.",
-    "open_failed": "Kumanda açılamadı; başka bir program kullanıyor olabilir. Alıcıyı çıkarıp yeniden tak.",
+    "no_device": "Controller not found. Plug in the receiver or cable and turn the controller on.",
+    "silent": "The receiver is plugged in but the controller is not responding. Press Home to turn it on.",
+    "starting": "Preparing the controller…",
+    "permission": "No permission to access the controller. Unplug the receiver and plug it back in; if that doesn’t help, log out and back in.",
+    "uinput": "Could not create the virtual controller (no permission for /dev/uinput). Log out and back in.",
+    "open_failed": "Could not open the controller; another program may be using it. Unplug the receiver and plug it back in.",
 }
 
 
@@ -75,14 +75,14 @@ class Window(QMainWindow):
 
         self.scope = Combo()
         self.scope.setMinimumWidth(220)
-        self.scope.setAccessibleName("Düzenlenen profil")
+        self.scope.setAccessibleName("Profile being edited")
         self.scope.chosen.connect(self.settings.set_scope)
         self.state = label("", "dim")
         self.saved = label("", "dim")
         top = QHBoxLayout()
         top.setContentsMargins(28, 12, 28, 0)
         top.setSpacing(12)
-        top.addWidget(label("Düzenlenen:", "dim"))
+        top.addWidget(label("Editing:", "dim"))
         top.addWidget(self.scope)
         top.addWidget(self.saved)
         top.addStretch(1)
@@ -104,7 +104,7 @@ class Window(QMainWindow):
         left.setSpacing(0)
         logo = QLabel(f"  {APP_NAME}")
         logo.setStyleSheet("background: #101216; font-size: 16px; font-weight: 600; padding: 18px 8px 10px 8px;")
-        self.tray_check = Check("Açılışta tepside dur", self._autostart)
+        self.tray_check = Check("Start in tray at login", self._autostart)
         self.tray_check.setChecked(os.path.exists(autostart_path()))
         self.tray_check.setStyleSheet("background: #101216; padding: 14px;")
         left.addWidget(logo)
@@ -136,12 +136,12 @@ class Window(QMainWindow):
         if first_run:
             QTimer.singleShot(1500, lambda: self.client.online or self._start_service())
 
-    # --- Servis ---
+    # --- Service ---
 
     def _start_service(self) -> None:
         ok, error = service("enable", "--now")
         if not ok:
-            self._set_banner(f"Sürücü başlatılamadı: {error}", "Yeniden dene", "start")
+            self._set_banner(f"Could not start the driver: {error}", "Try again", "start")
 
     def _on_connected(self, on: bool) -> None:
         if on:
@@ -154,27 +154,27 @@ class Window(QMainWindow):
         if not error:
             self.settings.load(result["config"])
             self._on_status(result["status"])
-            if self._first_run:  # ayar dosyası oluşsun; kapatılan sürücü sonraki açılışta zorla başlatılmasın
+            if self._first_run:  # create the config file, so a driver the user stopped is not forced on at the next launch
                 self._first_run = False
                 self.settings.save()
 
     def _show_offline(self) -> None:
         self.stack.setEnabled(False)
-        self.state.setText("Sürücü kapalı")
-        self._set_banner("Sürücü servisi çalışmıyor.", "Sürücüyü başlat", "start")
+        self.state.setText("Driver stopped")
+        self._set_banner("The driver service is not running.", "Start driver", "start")
 
     def _on_status(self, s: dict) -> None:
         self.last_status = s
         self.stack.setEnabled(True)
         color = OK if s["connected"] else WARN
-        battery = f" · %{s['battery']}" if s["connected"] and s["battery"] is not None else ""
-        self.state.setText(f'<span style="color:{color}">●</span> {"Bağlı" if s["connected"] else "Bağlı değil"}{battery}')
+        battery = f" · {s['battery']}%" if s["connected"] and s["battery"] is not None else ""
+        self.state.setText(f'<span style="color:{color}">●</span> {"Connected" if s["connected"] else "Not connected"}{battery}')
         for page in self.pages:
             page.on_status(s)
         if s.get("config_error"):
-            self._set_banner(f"Ayar dosyası bozuk, varsayılanlar kullanılıyor. {s['config_error']}")
+            self._set_banner(f"The config file is damaged; using defaults. {s['config_error']}")
         elif s["allowed"] is False and not s["connected"]:
-            self._set_banner("Kumanda, başka programların girişleri okumasına izin vermiyor.", "İzin ver", "allow")
+            self._set_banner("The controller does not allow other programs to read its input.", "Allow", "allow")
         elif s["problem"] and not (s["connected"] and s["problem"] == "silent"):
             self._set_banner(PROBLEMS.get(s["problem"], s["problem"]))
         else:
@@ -194,7 +194,7 @@ class Window(QMainWindow):
         elif self._action == "allow":
             self.client.call("allow_third_party")
 
-    # --- Pencere ---
+    # --- Window ---
 
     def _page_changed(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -203,13 +203,13 @@ class Window(QMainWindow):
             self.pages[index].on_status(self.last_status)
 
     def _fill_scope(self) -> None:
-        self.scope.fill([(None, "Genel ayarlar")] + [(p["name"], p["name"]) for p in self.settings.config["profiles"]])
+        self.scope.fill([(None, "General settings")] + [(p["name"], p["name"]) for p in self.settings.config["profiles"]])
         self.scope.select(self.settings.scope)
 
     def _on_saved(self, error: str) -> None:
-        self.saved.setText(f"⚠ {error}" if error else "Kaydedildi")
+        self.saved.setText(f"⚠ {error}" if error else "Saved")
         if not error:
-            QTimer.singleShot(1500, lambda: self.saved.text() == "Kaydedildi" and self.saved.setText(""))
+            QTimer.singleShot(1500, lambda: self.saved.text() == "Saved" and self.saved.setText(""))
 
     def _autostart(self, on: bool) -> None:
         path = autostart_path()
@@ -241,7 +241,7 @@ class Tray(QSystemTrayIcon):
         super().__init__(tray_icon(False), window)
         self.window, self._active, self._warned = window, False, False
         menu = QMenu()
-        for text, action in (("Aç", self.open), ("Çıkış (sürücü çalışmayı sürdürür)", self.quit)):
+        for text, action in (("Open", self.open), ("Quit (the driver keeps running)", self.quit)):
             item = QAction(text, menu)
             item.triggered.connect(action)
             menu.addAction(item)
@@ -266,14 +266,14 @@ class Tray(QSystemTrayIcon):
     def _hidden(self) -> None:
         if not self._told:
             self._told = True
-            self.showMessage(APP_NAME, "Tepside çalışmaya devam ediyor. Açmak için simgeye tıkla.", icon())
+            self.showMessage(APP_NAME, "Still running in the tray. Click the icon to open it.", icon())
 
     def update_status(self, s: dict) -> None:
         if s["connected"] != self._active:
             self._active = s["connected"]
             self.setIcon(tray_icon(self._active))
         battery, limit = s["battery"], self.window.settings.config["general"]["low_battery"]
-        text = "Bağlı değil" if not s["connected"] else f"Pil %{battery}" if battery is not None else "Bağlı"
+        text = "Not connected" if not s["connected"] else f"Battery {battery}%" if battery is not None else "Connected"
         self.setToolTip(f"{APP_NAME}\n{text}")
         if battery is None or not s["connected"]:
             return
@@ -281,7 +281,7 @@ class Tray(QSystemTrayIcon):
             self._warned = False
         elif limit and not self._warned:
             self._warned = True
-            self.showMessage(APP_NAME, f"Kumandanın pili azaldı: %{battery}", self.MessageIcon.Warning)
+            self.showMessage(APP_NAME, f"Controller battery is low: {battery}%", self.MessageIcon.Warning)
 
 
 def apply_theme(app: QApplication) -> None:
@@ -305,7 +305,7 @@ def main(tray: bool = False) -> int:
     name = os.path.join(os.path.dirname(cfg.runtime_socket()), "vader5-studio-gui.sock")
     probe = QLocalSocket()
     probe.connectToServer(name)
-    if probe.waitForConnected(300):  # zaten açık: onun penceresini öne getir
+    if probe.waitForConnected(300):  # already running: bring its window to the front
         probe.write(b"tray" if tray else b"open")
         probe.waitForBytesWritten(300)
         return 0

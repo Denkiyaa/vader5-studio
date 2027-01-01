@@ -8,6 +8,6 @@ modprobe -a uhid uinput hid_playstation
 /usr/lib/systemd/systemd-udevd --daemon
 udevadm trigger; udevadm settle
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.. VADER5_VM=1
-timeout 40 python3 -W ignore vm_test.py && ./suite.sh && echo VM-TAMAM
-[ -z "$SHOTS" ] || { mkdir /tmp/shots; QT_QPA_PLATFORM=offscreen python3 -W ignore shots.py /tmp/shots; echo SHOT-BASI; tar -C /tmp/shots -c 1.png 9.png | base64 -w0; echo; echo SHOT-SONU; }
+timeout 40 python3 -W ignore vm_test.py && ./suite.sh && echo VM-OK
+[ -z "$SHOTS" ] || { mkdir /tmp/shots; QT_QPA_PLATFORM=offscreen python3 -W ignore shots.py /tmp/shots; echo SHOTS-BEGIN; tar -C /tmp/shots -c . | base64 -w0; echo; echo SHOTS-END; }
 echo o >/proc/sysrq-trigger; sleep 5

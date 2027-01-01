@@ -1,4 +1,4 @@
-"""uinput ile sanal cihazlar: Xbox Elite 2 kolu ve klavye+fare."""
+"""Virtual devices through uinput: Xbox Elite 2 pad and keyboard+mouse."""
 
 from __future__ import annotations
 
@@ -11,17 +11,17 @@ from .config import MOUSE_BUTTONS
 
 log = logging.getLogger(__name__)
 
-PAD_NAME = "Microsoft X-Box One Elite 2 pad"  # Steam arka tuşları bu kimlikle tanıyor
+PAD_NAME = "Microsoft X-Box One Elite 2 pad"  # Steam recognizes the back buttons by this ID
 PAD_PHYS = "vader5-studio/pad"
-INPUT_NAME = "Vader 5 Studio Klavye ve Fare"
+INPUT_NAME = "Vader 5 Studio Keyboard and Mouse"
 
 PAD_KEYS = {
     "A": e.BTN_A, "B": e.BTN_B, "X": e.BTN_X, "Y": e.BTN_Y, "LB": e.BTN_TL, "RB": e.BTN_TR,
     "L3": e.BTN_THUMBL, "R3": e.BTN_THUMBR, "SELECT": e.BTN_SELECT, "START": e.BTN_START, "HOME": e.BTN_MODE,
     "UP": e.BTN_DPAD_UP, "DOWN": e.BTN_DPAD_DOWN, "LEFT": e.BTN_DPAD_LEFT, "RIGHT": e.BTN_DPAD_RIGHT,
-    # BTN_GRIPR, GRIPL, GRIPR2, GRIPL2: SDL ve Steam'de sırasıyla P1-P4
+    # BTN_GRIPR, GRIPL, GRIPR2, GRIPL2: P1-P4 in SDL and Steam, in that order
     "M1": 0x225, "M2": 0x224, "M3": 0x227, "M4": 0x226,
-    # Xbox karşılığı olmayan tuşlar
+    # buttons with no Xbox counterpart
     "C": e.BTN_TRIGGER_HAPPY1, "Z": e.BTN_TRIGGER_HAPPY2, "LM": e.BTN_TRIGGER_HAPPY3, "RM": e.BTN_TRIGGER_HAPPY4,
     "FN": e.BTN_TRIGGER_HAPPY5, "TURBO": e.BTN_TRIGGER_HAPPY6,
 }
@@ -42,7 +42,7 @@ class Pad:
         self._pressed: set[str] = set()
         self._axes = {code: 0 for code in (e.ABS_X, e.ABS_Y, e.ABS_RX, e.ABS_RY, e.ABS_Z, e.ABS_RZ)}
         self._effects: dict[int, tuple[int, int, int]] = {}
-        self._playing: dict[int, float | None] = {}  # efekt -> bitiş zamanı
+        self._playing: dict[int, float | None] = {}  # effect -> end time
 
     def fileno(self) -> int:
         return self._ui.fd
@@ -60,7 +60,7 @@ class Pad:
             self._ui.write(e.EV_KEY, PAD_KEYS[name], int(name in now))
             changed = True
         self._pressed = now
-        # evdev'de Y aşağı pozitif; ~ işareti -32768'de taşmadan çevirir
+        # Y is positive downward in evdev; ~ negates without overflowing at -32768
         for code, value in ((e.ABS_X, out.lx), (e.ABS_Y, ~out.ly if out.ly else 0), (e.ABS_RX, out.rx),
                             (e.ABS_RY, ~out.ry if out.ry else 0), (e.ABS_Z, out.lt), (e.ABS_RZ, out.rt)):
             if self._axes[code] != value:
@@ -71,7 +71,7 @@ class Pad:
             self._ui.syn()
 
     def rumble(self, now: float) -> tuple[int, int]:
-        """Oyunların o an istediği (güçlü, zayıf) motor düzeyi, 0-255."""
+        """The (strong, weak) motor level games want right now, 0-255."""
         for effect in [k for k, end in self._playing.items() if end is not None and now >= end]:
             del self._playing[effect]
         levels = [self._effects[k] for k in self._playing if k in self._effects]
@@ -85,8 +85,8 @@ class Pad:
         for event in events:
             try:
                 self._handle(event, now)
-            except (OSError, UInputError) as error:  # oyun vazgeçmiş ya da kapanmış olabilir
-                log.debug("titreşim isteği işlenemedi: %s", error)
+            except (OSError, UInputError) as error:  # the game may have given up or closed
+                log.debug("could not handle a rumble request: %s", error)
 
     def _handle(self, event, now: float) -> None:
         if event.type == e.EV_UINPUT and event.code == e.UI_FF_UPLOAD:
@@ -127,7 +127,7 @@ class KeyboardMouse:
 
     def send(self, out) -> None:
         changed = False
-        # Değiştiriciler (Ctrl, Shift...) önce basılır ki Ctrl+C gibi kombinasyonlar doğru algılansın.
+        # Press modifiers (Ctrl, Shift...) first so that combinations like Ctrl+C are recognized.
         fresh = sorted(out.keys - self._pressed, key=lambda c: (c not in MODIFIERS, c))
         for code in sorted(self._pressed - out.keys) + fresh:
             self._ui.write(e.EV_KEY, code, int(code in out.keys))

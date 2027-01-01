@@ -2,9 +2,8 @@
 Type=Application
 Name=Vader 5 Studio
 Comment=Flydigi Vader 5 Pro driver and settings
-Comment[tr]=Flydigi Vader 5 Pro sürücüsü ve ayarları
 Exec=vader5-studio
 Icon=vader5-studio
 Categories=Settings;HardwareSettings;
-Keywords=gamepad;controller;flydigi;vader;kumanda;kol;
+Keywords=gamepad;controller;flydigi;vader;
 StartupWMClass=vader5-studio

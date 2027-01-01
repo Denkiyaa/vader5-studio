@@ -1,7 +1,7 @@
-"""Kumandayla oturum: el sıkışma, giriş akışı, ışık ve ayar komutları.
+"""Session with the controller: handshake, input stream, light and config commands.
 
-Komut-yanıt işleri üreteç (generator) olarak yazılır ve ana döngüden adım adım yürütülür;
-böylece ışık yüklenirken bile giriş raporları beklemez.
+Command-reply jobs are written as generators and advanced step by step from the main loop,
+so input reports don't wait even while lights are being uploaded.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ class JobFailed(RuntimeError):
 
 
 class Ask:
-    """Bir komut ve beklenen yanıt. packet None ise yalnızca yanıt beklenir."""
+    """A command and its expected reply. If packet is None, only waits for the reply."""
 
     def __init__(self, packet: bytes | None, accept: Callable[[bytes], bool] | None = None, timeout=0.6, retries=3):
         self.packet, self.timeout, self.retries = packet, timeout, retries
@@ -40,7 +40,7 @@ Job = Generator[Ask, bytes, None]
 class Session:
     def __init__(self, transport, backup_dir: str | None = None):
         self.transport = transport
-        self.backup_dir = backup_dir  # gpa6'da kumandanın özgün ışık verisi burada saklanır
+        self.backup_dir = backup_dir  # on gpa6 the controller's original light data is kept here
         self.info: p.Info | None = None
         self.hw: dict | None = None
         self.allowed: bool | None = None
@@ -56,7 +56,7 @@ class Session:
         self._probe_at = 0.0
         self._probe_gpa6 = False
         self._led_original: tuple[int, bytes] | None = None
-        # Eski firmware'de akış komutu tek başına yetmezse (7.1.4.1+ için SDL'nin yolu) kumanda devralınır.
+        # If the stream command alone isn't enough on legacy firmware, acquire the controller (SDL's way for 7.1.4.1+).
         self._claim = False
         self._kicks = 0
 
@@ -72,7 +72,7 @@ class Session:
     def gpa6(self) -> bool:
         return bool(self.info and self.info.gpa6)
 
-    # --- Ana döngü ---
+    # --- Main loop ---
 
     def receive(self, now: float) -> list[p.Input]:
         inputs = []
@@ -100,7 +100,7 @@ class Session:
                 first = self.info is None
                 self.info = info
                 if first:
-                    log.info("%s, firmware %s, %s", info.model, info.firmware, "kablosuz" if info.wireless else "kablolu")
+                    log.info("%s, firmware %s, %s", info.model, info.firmware, "wireless" if info.wireless else "wired")
                     self._start_stream(now)
         elif data[2] == p.STATUS:
             allowed = p.third_party_allowed(data)
@@ -112,23 +112,23 @@ class Session:
             self._step(data, now)
 
     def tick(self, now: float) -> None:
-        """Zamanlayıcılar. Kumanda uzun süre susarsa oturumu başa sarar."""
+        """Timers. Restarts the session if the controller stays silent for long."""
         if self.info is None:
-            if now >= self._probe_at:  # kapalı kumanda için sormayı sürdür; iki çerçeve biçimini de dene
+            if now >= self._probe_at:  # keep asking while the controller is off; try both frame formats
                 self.transport.write(p.frame(p.INFO, gpa6=self._probe_gpa6))
                 self._probe_gpa6 = not self._probe_gpa6
                 self._probe_at = now + 0.5
             return
         since = now - (self._last_input if self._last_input is not None else self._last_kick)
         if self._last_input is not None and since > STREAM_LOST_S:
-            log.info("Kumanda sustu (kapandı ya da uyudu)")
+            log.info("The controller went silent (turned off or asleep)")
             self._reset()
             return
         if since > STREAM_WATCHDOG_S and now - self._last_kick > STREAM_WATCHDOG_S:
             self._kick(now)
         if now >= self._next_beat:
             self._next_beat = now + HEARTBEAT_S
-            if self.gpa6 or self._claim:  # kalp atışı gelmezse kumanda akışı kesiyor
+            if self.gpa6 or self._claim:  # the controller stops the stream without a heartbeat
                 self.transport.write(p.acquire(True, self.gpa6))
                 self.transport.write(p.frame(p.STATUS, gpa6=self.gpa6))
         if now >= self._next_info:
@@ -137,7 +137,7 @@ class Session:
         if self._ask is not None and now >= self._deadline:
             self._tries += 1
             if self._tries >= self._ask.retries:
-                self._fail_job("kumanda yanıt vermedi", now)
+                self._fail_job("the controller did not reply", now)
             else:
                 self._send(now)
         elif self._ask is None and self._jobs:
@@ -171,14 +171,14 @@ class Session:
         self._last_kick = now
         self._kicks += 1
         if self._kicks > 2 and not self.gpa6 and not self._claim:
-            log.info("Akış başlamadı, kumanda devralınıyor")
+            log.info("The stream did not start, acquiring the controller")
             self._claim = True
         if self.gpa6 or self._claim:
             self.transport.write(p.acquire(True, self.gpa6))
         self.transport.write(p.stream(True, self.gpa6))
 
     def close(self) -> None:
-        """Kumandayı normal hâline döndürür."""
+        """Returns the controller to its normal state."""
         try:
             if self.info is not None:
                 self.rumble(0, 0)
@@ -191,17 +191,17 @@ class Session:
         finally:
             self.transport.close()
 
-    # --- Titreşim ---
+    # --- Rumble ---
 
     def rumble(self, left: int, right: int, trig_left: int = 0, trig_right: int = 0, triggers: bool = False) -> None:
-        """Tetik motorları gerekmiyorsa XInput ucu kullanılır; bu uç giriş akışını duraklatmaz."""
+        """Uses the XInput endpoint when the trigger motors aren't needed; it doesn't pause the input stream."""
         if triggers or not self.transport.xinput_rumble(left, right):
             self.transport.write(p.rumble(left, right, trig_left, trig_right, self.gpa6))
 
-    # --- İşler ---
+    # --- Jobs ---
 
     def _enqueue(self, name: str, job: Job) -> None:
-        # Aynı türden bekleyen (başlamamış) iş varsa yenisi onun yerini alır.
+        # A new job replaces a waiting (not started) one of the same kind.
         running = self._jobs[0] if self._jobs and self._ask is not None else None
         kept = [item for item in self._jobs if item is running or item[0] != name]
         self._jobs = collections.deque(kept)
@@ -225,10 +225,10 @@ class Session:
         name, job = self._jobs.popleft()
         self._ask = None
         job.close()
-        log.warning("%s işi başarısız: %s", name, reason)
+        log.warning("job %s failed: %s", name, reason)
         if name == "led":
             self.led_error = reason
-            if self.gpa6:  # yarım kalan yükleme varsa kumanda onu bıraksın
+            if self.gpa6:  # make the controller drop any unfinished upload
                 self.transport.write(p.frame(p.RAM_WRITE, b"\x03", True))
 
     def _send(self, now: float) -> None:
@@ -244,7 +244,7 @@ class Session:
 
     def set_feature(self, name: str, on: bool) -> None:
         if self.gpa6:
-            raise p.ProtocolError("bu ayar 7.2 firmware'inde desteklenmiyor")
+            raise p.ProtocolError("this setting is not supported on firmware 7.2")
         self._enqueue("feature-" + name, self._simple(p.set_feature(name, on)))
 
     def allow_third_party(self) -> None:
@@ -253,13 +253,13 @@ class Session:
     def _simple(self, packet: bytes) -> Job:
         reply = yield Ask(packet)
         if self.gpa6 and reply[3] == 0:
-            raise JobFailed("kumanda ayarı reddetti")
+            raise JobFailed("the controller rejected the setting")
         self.transport.write(p.frame(p.STATUS, gpa6=self.gpa6))
         if not self.gpa6:
             yield Ask(p.frame(p.HW_STATUS))
 
     def _led_legacy(self, led: dict) -> Job:
-        """Canlı yükleme. Kaydet (0xA6) gönderilmez: kumanda kapanınca kendi ışıkları geri gelir."""
+        """Live upload. Save (0xA6) is never sent: the controller's own lights return after it is turned off."""
         reply = yield Ask(p.frame(p.PROFILES))
         slot = reply[5] & 3 if reply[5] < 8 else 0
         if self._led_original is None or self._led_original[0] != slot:
@@ -269,7 +269,7 @@ class Session:
             reply = yield Ask(p.frame(p.LED_READ, bytes([slot, 20])), timeout=1.5)
             total = reply[3]
             if not 1 <= total <= 64:
-                raise JobFailed("ışık verisi okunamadı")
+                raise JobFailed("could not read the light data")
             chunks[reply[4]] = reply[6:26]
             for _ in range(total * 3):
                 if len(chunks) >= total:
@@ -277,7 +277,7 @@ class Session:
                 reply = yield Ask(None, lambda r: r[2] == p.LED_READ, timeout=1.0, retries=1)
                 chunks[reply[4]] = reply[6:26]
             if set(chunks) != set(range(total)):
-                raise JobFailed("ışık verisi eksik geldi")
+                raise JobFailed("the light data is incomplete")
             blob = b"".join(chunks[i] for i in range(total))
             p.led_geometry(blob)
             self._led_original = (slot, blob)
@@ -289,8 +289,8 @@ class Session:
             yield Ask(p.frame(p.LED_PACK, bytes([i]) + part), timeout=1.0)
 
     def _led_gpa6(self, led: dict) -> Job:
-        """RAM 4'e sağlamalı yükleme. Bu firmware değişikliği kendiliğinden kalıcı yapabildiği için
-        ilk yazmadan önce kumandanın özgün ışık verisi diske yedeklenir."""
+        """Checksummed upload to RAM 4. This firmware may make the change permanent by itself, so the
+        controller's original light data is backed up to disk before the first write."""
 
         def ram(cmd: int, payload: bytes, head: bytes, retries=1) -> Ask:
             return Ask(p.frame(cmd, payload, True), lambda r: r[2] == cmd and r[3:3 + len(head)] == head,
@@ -298,7 +298,7 @@ class Session:
 
         reply = yield ram(p.RAM_READ, bytes([1, 4]), b"\x01", 3)
         if reply[4] != 0 or reply[5] != 4:
-            raise JobFailed("ışık belleği okunamadı")
+            raise JobFailed("could not read the light memory")
         slot = reply[6]
         size, crc = struct.unpack_from("<HI", reply, 7)
         original = self._load_backup(slot)
@@ -309,38 +309,43 @@ class Session:
         else:
             data = p.build_led_gpa6(led)
         if (size, crc) == (len(data), p.crc32(data)):
-            return  # zaten böyle; belleği boşuna yorma
+            return  # already set; don't wear the memory for nothing
 
         if original is None:
             if not 1 <= size <= 1024:
-                raise JobFailed("beklenmeyen ışık verisi")
+                raise JobFailed("unexpected light data")
             blob = b""
             for index in range((size + 15) // 16):
                 reply = yield ram(p.RAM_READ, bytes([0, 4, index, 16]), bytes([0, 0, 4, slot]), 3)
                 if reply[9] != index:
-                    raise JobFailed("ışık verisi sırasız geldi")
+                    raise JobFailed("the light data arrived out of order")
                 blob += reply[11:11 + min(16, size - len(blob))]
             if p.crc32(blob) != crc:
-                raise JobFailed("ışık verisi bozuk okundu")
+                raise JobFailed("the light data is corrupt")
             self._save_backup(slot, blob)
 
         summary = struct.pack("<HI", len(data), p.crc32(data))
 
         def check(answer: bytes, stage: str) -> None:
             if answer[4] != 0 or answer[5] != 4 or answer[6] != slot:
-                raise JobFailed(f"kumanda ışık yüklemesini reddetti ({stage})")
+                raise JobFailed(f"the controller rejected the light upload ({stage})")
 
         reply = yield ram(p.RAM_WRITE, bytes([0, 4]) + summary, b"\x00")
-        check(reply, "başlangıç")
+        check(reply, "start")
         for offset in range(0, len(data), 16):
             part = data[offset:offset + 16]
             reply = yield ram(p.RAM_WRITE, struct.pack("<BHB", 1, offset, len(part)) + part, b"\x01", 3)
-            check(reply, "veri")
+            check(reply, "data")
         reply = yield ram(p.RAM_WRITE, b"\x02" + summary, b"\x02")
-        check(reply, "bitiş")
+        check(reply, "end")
 
     def _backup_path(self, slot: int) -> str | None:
-        return os.path.join(self.backup_dir, f"isik-yedek-{slot + 1}.bin") if self.backup_dir else None
+        if not self.backup_dir:
+            return None
+        path, old = (os.path.join(self.backup_dir, f"{name}-{slot + 1}.bin") for name in ("light-backup", "isik-yedek"))
+        if os.path.exists(old) and not os.path.exists(path):  # name used before 1.1.2
+            os.rename(old, path)
+        return path
 
     def _load_backup(self, slot: int) -> bytes | None:
         try:
@@ -357,5 +362,5 @@ class Session:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
                 f.write(blob)
-        except OSError as e:  # yedeksiz yazma
-            raise JobFailed(f"ışık yedeği kaydedilemedi: {e}") from e
+        except OSError as e:  # never write without a backup
+            raise JobFailed(f"could not save the light backup: {e}") from e

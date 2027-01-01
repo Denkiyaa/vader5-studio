@@ -1,7 +1,7 @@
-"""Bellekte çalışan sahte kumanda: legacy (7.1) ve gpa6 (7.2) protokollerini taklit eder.
+"""In-memory fake controller that imitates the legacy (7.1) and gpa6 (7.2) protocols.
 
-Bilinen kurallar uygulanır: hatalı sağlama sessizce yok sayılır, akış açılmadan giriş gelmez,
-gpa6 üçüncü taraf izni ister. Tehlikeli komut gelirse test başarısız olsun diye kaydedilir.
+It follows the known rules: a bad checksum is silently ignored, no input before the stream is on, gpa6
+needs third-party permission. Dangerous commands are recorded so that the test fails.
 """
 
 import json
@@ -38,7 +38,7 @@ class FakeController(threading.Thread):
         ours, self.sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.transport_fd = ours.detach()
         self.state = p.Input()
-        self.fw7154 = fw7154  # raporlarda sağlama yok (SDL'nin 7.1.5.4 notu)
+        self.fw7154 = fw7154  # no checksum in reports (SDL's note on 7.1.5.4)
         self.needs_claim, self.claimed = needs_claim, False
         self.powered = True
         self.streaming = False
@@ -50,7 +50,7 @@ class FakeController(threading.Thread):
         self.sleep = 15
         self.features = 0b01110101
         self.stop = False
-        self.drop_next = set()  # bu komutların ilk yanıtı kaybolur
+        self.drop_next = set()  # the first reply to these commands gets lost
 
     def transport(self):
         return HidrawTransport(fd=self.transport_fd)
@@ -78,6 +78,12 @@ class FakeController(threading.Thread):
                     due += 1 / self.rate
             else:
                 due = now
+        self.sock.setblocking(False)  # handle commands sent just before the stop
+        try:
+            while data := self.sock.recv(64):
+                self._command(data)
+        except OSError:
+            pass
 
     def unplug(self):
         self.stop = True

@@ -1,4 +1,4 @@
-"""Sanal DualSense Edge'in rapor biçimi; çekirdek yerine soket kullanılır. Gerçek çekirdek denemesi: tests/run.sh"""
+"""Report format of the virtual DualSense Edge, with a socket instead of the kernel. For the real kernel test: tests/run.sh"""
 
 import errno
 import socket
@@ -50,7 +50,7 @@ class EdgeTests(unittest.TestCase):
             return bytes(data)
         self.output(report(10, 200, 0x03))
         self.assertEqual(self.pad.rumble(0), (200, 10))
-        self.output(report(9, 9, 0x04))  # yalnızca tetik ayarı: motorlara dokunma
+        self.output(report(9, 9, 0x04))  # trigger setting only: leave the motors alone
         self.assertEqual(self.pad.rumble(0), (200, 10))
         self.output(report(0, 0, 0))
         self.assertEqual(self.pad.rumble(0), (0, 0))

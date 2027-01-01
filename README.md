@@ -1,57 +1,72 @@
 # Vader 5 Studio
 
-Flydigi Vader 5 Pro için Linux sürücüsü ve Türkçe ayar programı.
+Linux driver and settings app for the Flydigi Vader 5 Pro.
 
-## Kurulum (CachyOS / Arch)
+![Buttons page](docs/screenshot.png)
 
-1. Bu kumanda için kurulu başka sürücü varsa (vader5-pro-linux-fix, tux-invader, padctl...) önce kaldır.
-2. [Son sürümü](https://github.com/Denkiyaa/vader5-studio/releases/latest) indir ve kur: `sudo pacman -U vader5-studio-1.1.1-1-any.pkg.tar.zst`
-3. Alıcıyı ya da kabloyu çıkarıp yeniden tak.
-4. Uygulama menüsünden **Vader 5 Studio**'yu aç. Sürücü ilk açılışta başlar ve her oturumda kendiliğinden çalışır.
+## Install (CachyOS / Arch)
 
-Steam açıksa kurulumdan sonra yeniden başlat.
+1. If you have another driver for this controller (vader5-pro-linux-fix, tux-invader, padctl...), remove it first.
+2. Download the [latest release](https://github.com/Denkiyaa/vader5-studio/releases/latest) and install it:
+   `sudo pacman -U vader5-studio-1.1.2-1-any.pkg.tar.zst`
+3. Unplug the receiver or cable and plug it back in.
+4. Open **Vader 5 Studio** from the application menu. The driver starts on first launch and then at every login.
 
-## Neler var
+If Steam was running, restart it afterwards. When upgrading, also run `systemctl --user restart vader5-studio`.
 
-- Bütün tuşlar (C, Z, LM, RM, M1-M4, FN dahil) kumanda, klavye, fare ya da makroya atanabilir; turbo ve ikinci tuş katmanı
-- Makrolar: elle ya da kumandadan kaydederek
-- Çubuk: ölü bölge, tepki eğrisi, fare / WASD / ok tuşları / kaydırma
-- Tetik: başlangıç, bitiş, anında ateş
-- Gyro ile nişan alma: fare ya da çubuk olarak
-- Titreşim gücü, tetik motorları, LED efektleri
-- Oyuna göre kendiliğinden değişen profiller
-- Pil göstergesi ve uyarısı, uyku süresi ve kumanda içi filtreler
+## Features
 
-Tuş, makro, çubuk, gyro ve profil ayarları bilgisayarda çalışır; kumandanın kendi profillerine dokunulmaz.
+- Every button (including C, Z, LM, RM, M1-M4 and FN) can be mapped to a controller button, key, mouse button or macro,
+  with turbo and a second button layer
+- Macros, built by hand or recorded from the controller
+- Sticks: deadzone, response curve, mouse / WASD / arrow keys / scroll
+- Triggers: start, end, instant fire
+- Gyro aiming as mouse or stick
+- Rumble strength, trigger motors, LED effects
+- Profiles that switch automatically per game
+- Battery level and warning, sleep time and the controller's built-in filters
+- Settings keep applying with the window closed; the app can stay in the tray
 
-## Bilinen sınırlar
+Buttons, macros, sticks, gyro and profiles run on the PC; the controller's own profiles are not touched.
 
-- 1.1.1 gerçek kumandayla değil, gerçek kayıtlardan üretilmiş sanal kumandayla denendi.
-- Firmware güncellemesi yapılamaz; bunun için Windows programı gerekir.
-- Oyunlar kumandayı DualSense Edge olarak görür; gyro ve arka tuşlar Steam Input'ta ayarlanabilir. PlayStation simgesi
-  istemezsen "Kumanda ve Sürücü" sayfasından Xbox Elite 2'ye geçebilirsin, ama o zaman Steam gyroyu göremez.
-- DualSense Edge'de LM, RM ve Turbo'nun karşılığı yok; bu tuşları Tuşlar sayfasından atayabilirsin.
-- Turbo tuşu kumandadan kısa bir vuruş olarak gelir, basılı tutulamaz.
-- Firmware 7.2 ve üstünde "Bölge bölge renk", "Dalga" ve "Yanıp sönme" efektleri ile kumanda içi filtreler kullanılamaz.
+## Steam Input
 
-## Sorun olursa
+Games see the controller as a DualSense Edge, so gyro and the back buttons can be configured in Steam Input. Leave
+Gyro > Output on "Let Steam / the game use it" and enable Steam Input for PlayStation controllers in Steam.
+
+If you don't want PlayStation icons, switch to Xbox Elite 2 on the "Controller and Driver" page, but Steam then can't see
+the gyro.
+
+## Known limits
+
+- 1.1.2 was tested with a virtual controller built from real recordings, not with a real one.
+- Firmware can't be updated; that needs the Windows app.
+- LM, RM and Turbo have no counterpart on the DualSense Edge; you can assign them on the Buttons page.
+- The controller sends the Turbo button as a short tap, so it can't be held.
+- On firmware 7.2 and later, the "Color per zone", "Wave" and "Blinking" effects and the built-in filters are unavailable.
+
+## Troubleshooting
 
     vader5-studio status
     journalctl --user -u vader5-studio -b
 
-Oyunlarda iki kumanda görünüyorsa: "DualSense Edge" bu programın sanal kumandasıdır, onu kullan. "Generic X-Box pad"
-kumandanın kendisidir ve sürücü çalışırken gizlenir. Görünmeye devam ediyorsa alıcıyı çıkarıp tak; `vader5-studio status`
-çıktısında `basic_pad_hidden` değeri `true` olmalıdır.
+**Games show two controllers:** "DualSense Edge" is this driver's virtual controller; use that one. "Generic X-Box pad" is
+the controller itself, which is hidden while the driver runs. If it stays visible, unplug the receiver and plug it back
+in; `basic_pad_hidden` should be `true` in the output of `vader5-studio status`.
 
-Kaldırmak için: `systemctl --user disable --now vader5-studio`, sonra `sudo pacman -R vader5-studio`.
-Ayarlar `~/.config/vader5-studio` klasöründedir.
+## Uninstall
 
-## Geliştirme
+    systemctl --user disable --now vader5-studio
+    sudo pacman -Rs vader5-studio
 
-`tests/run.sh` testleri QEMU sanal makinesinde çalıştırır, `packaging/build.sh` paketi üretir.
+Settings are kept in `~/.config/vader5-studio`; delete that folder to remove them too.
 
-## Teşekkür ve lisans
+## Development
 
-GPL-3.0-or-later. DualSense Edge
-tanımlayıcısı hhd projesinden (LGPL-2.1-or-later). Protokol bilgisi şu projelerin çalışmalarına dayanır: tux-invader (GPL-3.0; `tests/data` kayıtları da
-oradan), OpenVader (MIT), OpenFlydigi (MIT), padctl, Vader5-Control ve SDL (zlib). Flydigi ile bağlantısı yoktur.
+`tests/run.sh` runs the tests in a QEMU virtual machine, `packaging/build.sh` builds the package.
+
+## Credits and license
+
+GPL-3.0-or-later. The DualSense Edge descriptor comes from hhd (LGPL-2.1-or-later). Protocol knowledge builds on the work of
+tux-invader (GPL-3.0; also the source of the recordings in `tests/data`), OpenVader (MIT), OpenFlydigi (MIT), padctl,
+Vader5-Control and SDL (zlib). Not affiliated with Flydigi.

@@ -8,13 +8,13 @@ _udev() {
 
 post_install() {
   _udev
-  echo ">>> Uygulama menüsünden 'Vader 5 Studio'yu aç; sürücü ilk açılışta kendiliğinden başlar."
-  echo ">>> Bu kumanda için kurulu başka sürücü varsa önce onu kaldır."
+  echo ">>> Open 'Vader 5 Studio' from the application menu; the driver starts on first launch."
+  echo ">>> If another driver for this controller is installed, remove it first."
 }
 
 post_upgrade() {
   _udev
-  echo ">>> Yeni sürüme geçmek için: systemctl --user restart vader5-studio"
+  echo ">>> To switch to the new version, run: systemctl --user restart vader5-studio"
 }
 
 post_remove() {

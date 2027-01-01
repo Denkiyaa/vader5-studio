@@ -1,4 +1,4 @@
-"""Komut satırı girişi."""
+"""Command line entry point."""
 
 from __future__ import annotations
 
@@ -23,16 +23,16 @@ def _status() -> int:
                 return 0
     except OSError:
         pass
-    print("Servis çalışmıyor. Başlatmak için: systemctl --user enable --now vader5-studio", file=sys.stderr)
+    print("The service is not running. To start it: systemctl --user enable --now vader5-studio", file=sys.stderr)
     return 1
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="vader5-studio", description=f"{APP_NAME}: Flydigi Vader 5 Pro sürücüsü")
+    parser = argparse.ArgumentParser(prog="vader5-studio", description=f"{APP_NAME}: Flydigi Vader 5 Pro driver")
     parser.add_argument("command", nargs="?", default="gui", choices=("gui", "tray", "daemon", "status", "reset"),
-                        help="gui: arayüz (varsayılan), tray: tepside başlat, daemon: sürücü servisi, "
-                             "status: durumu yazdır, reset: kumandayı çekirdek sürücüsüne geri ver")
-    parser.add_argument("-v", "--verbose", action="store_true", help="servis için ayrıntılı günlük")
+                        help="gui: settings app (default), tray: start in the tray, daemon: driver service, "
+                             "status: print the status, reset: hand the controller back to the kernel driver")
+    parser.add_argument("-v", "--verbose", action="store_true", help="verbose log for the service")
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args()
     if args.command == "daemon":

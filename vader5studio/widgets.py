@@ -1,4 +1,4 @@
-"""Ortak arayüz parçaları: tema, kumanda çizimi, eylem seçici."""
+"""Shared GUI parts: theme, controller drawing, action picker."""
 
 from __future__ import annotations
 
@@ -57,9 +57,9 @@ QScrollBar::handle:vertical {{ background: {LINE}; border-radius: 5px; min-heigh
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; height: 0; }}
 """
 
-NAMES = {"UP": "Yön ↑", "DOWN": "Yön ↓", "LEFT": "Yön ←", "RIGHT": "Yön →", "SELECT": "Select", "START": "Start",
-         "HOME": "Home", "L3": "L3 (sol çubuk)", "R3": "R3 (sağ çubuk)", "FN": "FN (daire)", "TURBO": "Turbo"}
-MOUSE = {"left": "Sol tık", "right": "Sağ tık", "middle": "Orta tık", "back": "Geri", "forward": "İleri"}
+NAMES = {"UP": "D-pad ↑", "DOWN": "D-pad ↓", "LEFT": "D-pad ←", "RIGHT": "D-pad →", "SELECT": "Select", "START": "Start",
+         "HOME": "Home", "L3": "L3 (left stick)", "R3": "R3 (right stick)", "FN": "FN (circle)", "TURBO": "Turbo"}
+MOUSE = {"left": "Left click", "right": "Right click", "middle": "Middle click", "back": "Back", "forward": "Forward"}
 
 
 def button_name(name: str) -> str:
@@ -69,12 +69,12 @@ def button_name(name: str) -> str:
 def describe(action: str) -> str:
     kind, _, value = action.partition(":")
     if kind == "key":
-        return " + ".join(v.removeprefix("KEY_").removeprefix("LEFT").title() or "Sol" for v in value.split("+"))
+        return " + ".join(v.removeprefix("KEY_").removeprefix("LEFT").title() or "Left" for v in value.split("+"))
     return {
-        "default": "Varsayılan", "none": "Devre dışı", "shift": "Shift katmanı", "gyro": "Gyro",
-        "gyro_pause": "Gyro duraklat", "profile_next": "Sonraki profil", "pad": button_name(value),
-        "mouse": MOUSE.get(value, value), "macro": f"Makro: {value}",
-        "wheel": "Tekerlek ↑" if value == "up" else "Tekerlek ↓",
+        "default": "Default", "none": "Disabled", "shift": "Shift layer", "gyro": "Gyro",
+        "gyro_pause": "Pause gyro", "profile_next": "Next profile", "pad": button_name(value),
+        "mouse": MOUSE.get(value, value), "macro": f"Macro: {value}",
+        "wheel": "Wheel ↑" if value == "up" else "Wheel ↓",
     }[kind]
 
 
@@ -98,7 +98,7 @@ def card(title: str = "", hint: str = "") -> tuple[QFrame, QVBoxLayout]:
 
 
 class NoWheel:
-    """Sayfa kaydırılırken üstünden geçilen ayar değişmesin."""
+    """Keeps a setting from changing when the page is scrolled over it."""
 
     def wheelEvent(self, event):  # noqa: N802
         event.ignore()
@@ -168,7 +168,7 @@ class Slider(QWidget):
 
 
 def percent(value: float) -> str:
-    return f"%{round(value * 100)}"
+    return f"{round(value * 100)}%"
 
 
 def row(text: str, widget: QWidget) -> QHBoxLayout:
@@ -188,7 +188,7 @@ class Check(QCheckBox):
 
 
 class KeyCapture(QPushButton):
-    """Tıkla, sonra tuşa ya da kombinasyona bas."""
+    """Click, then press a key or combination."""
 
     captured = Signal(str)
 
@@ -200,12 +200,12 @@ class KeyCapture(QPushButton):
         self.toggled.connect(self._toggled)
 
     def show_action(self, action: str) -> None:
-        self._text = describe(action) if action.startswith("key:") else "Tuş seç…"
+        self._text = describe(action) if action.startswith("key:") else "Choose key…"
         self.setText(self._text)
 
     def _toggled(self, on: bool) -> None:
         self._down.clear()
-        self.setText("Tuşa bas…" if on else self._text)
+        self.setText("Press a key…" if on else self._text)
         (self.grabKeyboard if on else self.releaseKeyboard)()
 
     def keyPressEvent(self, event):  # noqa: N802
@@ -213,7 +213,7 @@ class KeyCapture(QPushButton):
             return super().keyPressEvent(event)
         if event.isAutoRepeat():
             return
-        # Qt'nin yerel tarama kodu X11 ve Wayland'da evdev kodu + 8'dir; klavye düzeninden bağımsız.
+        # Qt's native scan code is the evdev code + 8 on X11 and Wayland, whatever the keyboard layout.
         name = ecodes.KEY.get(event.nativeScanCode() - 8)
         name = name[0] if isinstance(name, (list, tuple)) else name
         if name and cfg.key_code(name) and name not in self._down:
@@ -234,10 +234,10 @@ class KeyCapture(QPushButton):
         super().focusOutEvent(event)
 
 
-KINDS = (("default", "Varsayılan"), ("pad", "Kumanda tuşu"), ("key", "Klavye tuşu"), ("mouse", "Fare tuşu"),
-         ("wheel", "Fare tekerleği"), ("macro", "Makro"), ("shift", "Shift katmanı (basılı tut)"),
-         ("gyro", "Gyro aç / tut"), ("gyro_pause", "Gyro duraklat (basılı tut)"), ("profile_next", "Sonraki profil"),
-         ("none", "Devre dışı"))
+KINDS = (("default", "Default"), ("pad", "Controller button"), ("key", "Keyboard key"), ("mouse", "Mouse button"),
+         ("wheel", "Mouse wheel"), ("macro", "Macro"), ("shift", "Shift layer (hold)"),
+         ("gyro", "Gyro toggle / hold"), ("gyro_pause", "Pause gyro (hold)"), ("profile_next", "Next profile"),
+         ("none", "Disabled"))
 
 
 class ActionEditor(QWidget):
@@ -253,8 +253,8 @@ class ActionEditor(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         for widget in (self.kind, self.value, self.key):
             box.addWidget(widget, 1)
-        self.kind.setAccessibleName("Eylem türü")
-        self.value.setAccessibleName("Eylem")
+        self.kind.setAccessibleName("Action type")
+        self.value.setAccessibleName("Action")
         self.kind.chosen.connect(self._kind_chosen)
         self.value.chosen.connect(lambda v: self.changed.emit(f"{self.kind.currentData()}:{v}"))
         self.key.captured.connect(self.changed)
@@ -264,8 +264,8 @@ class ActionEditor(QWidget):
 
     def _options(self, kind: str):
         return {"pad": [(b, button_name(b)) for b in cfg.PAD_TARGETS], "mouse": list(MOUSE.items()),
-                "wheel": [("up", "Yukarı"), ("down", "Aşağı")],
-                "macro": [(m, m) for m in self._macros] or [(None, "Önce makro oluştur")]}.get(kind)
+                "wheel": [("up", "Up"), ("down", "Down")],
+                "macro": [(m, m) for m in self._macros] or [(None, "Create a macro first")]}.get(kind)
 
     def _show_kind(self, kind: str) -> None:
         options = self._options(kind)
@@ -295,12 +295,12 @@ class ActionEditor(QWidget):
 
 
 class ControllerView(QWidget):
-    """Kumandanın şeması. Basılan tuşlar yanar; tuşlara tıklanabilir."""
+    """Diagram of the controller. Pressed buttons light up; buttons are clickable."""
 
     clicked = Signal(str)
     W, H = 640, 430
     ROUND = {"A": (478, 178), "B": (510, 146), "X": (446, 146), "Y": (478, 114), "Z": (540, 184), "C": (508, 212),
-             "SELECT": (276, 112), "START": (364, 112), "HOME": (320, 82), "TURBO": (290, 397), "FN": (350, 397),  # kumandanın altında; önden bakışla solda Turbo
+             "SELECT": (276, 112), "START": (364, 112), "HOME": (320, 82), "TURBO": (290, 397), "FN": (350, 397),  # at the bottom of the controller; Turbo is on the left seen from the front
              "L3": (170, 140), "R3": (404, 222)}
     BOX = {"UP": (222, 196, 28, 28), "DOWN": (222, 252, 28, 28), "LEFT": (194, 224, 28, 28), "RIGHT": (250, 224, 28, 28),
            "LT": (110, 4, 88, 24), "RT": (442, 4, 88, 24), "LB": (110, 34, 88, 22), "RB": (442, 34, 88, 22),
@@ -317,7 +317,7 @@ class ControllerView(QWidget):
         self.selected: str | None = None
         self.mapped: set[str] = set()
         self._hover: str | None = None
-        self.setAccessibleName("Kumanda şeması")
+        self.setAccessibleName("Controller diagram")
 
     def set_input(self, message: dict) -> None:
         self.pressed = set(message["buttons"])
@@ -383,7 +383,7 @@ class ControllerView(QWidget):
         font.setPixelSize(12)
         painter.setFont(font)
         painter.setPen(QColor(DIM))
-        painter.drawText(QRectF(0, 344, self.W, 20), Qt.AlignmentFlag.AlignCenter, "Arka ve alt tuşlar")
+        painter.drawText(QRectF(0, 344, self.W, 20), Qt.AlignmentFlag.AlignCenter, "Back and bottom buttons")
         center = Qt.AlignmentFlag.AlignCenter
         for name, (x, y, w, h) in self.BOX.items():
             self._pens(painter, name)
@@ -414,7 +414,7 @@ class ControllerView(QWidget):
 
 
 class CurveView(QWidget):
-    """Çubuk ya da tetik tepkisinin grafiği ve anlık konumu."""
+    """Graph of the stick or trigger response with its current position."""
 
     def __init__(self):
         super().__init__()

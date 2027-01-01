@@ -1,6 +1,6 @@
-"""uhid ile sanal DualSense Edge. Steam Input ve SDL bu kolun gyrosunu ve arka tuşlarını tanır.
+"""Virtual DualSense Edge through uhid. Steam Input and SDL know this pad's gyro and back buttons.
 
-Tanımlayıcı ve özellik raporları hhd projesinden (LGPL-2.1-or-later), rapor düzeni padctl ve SDL ile karşılaştırıldı.
+Descriptor and feature reports come from hhd (LGPL-2.1-or-later); the report layout was checked against padctl and SDL.
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ log = logging.getLogger(__name__)
 
 NAME = "DualSense Edge Wireless Controller"
 PHYS = "vader5-studio/edge"
-MAC = bytes.fromhex("0135c4a7d502")  # yerel yönetimli, sabit adres; ters sırada okunur
+MAC = bytes.fromhex("0135c4a7d502")  # locally administered, fixed address; read in reverse order
 UNIQ = ":".join(f"{b:02x}" for b in reversed(MAC))
-GYRO_PER_DPS, ACCEL_PER_G = 20.0, 10000.0  # 0x05 raporundaki ayar değerlerinin karşılığı
+GYRO_PER_DPS, ACCEL_PER_G = 20.0, 10000.0  # matches the calibration values in report 0x05
 
 _DESCRIPTOR = base64.b64decode(
     "BQEJBaEBhQEJMAkxCTIJNQkzCTQVACb/AHUIlQaBAgYA/wkglQGBAgUBCTkVACUHNQBGOwFlFHUElQGBQmUABQkZASkPFQAlAXUB"
@@ -45,13 +45,13 @@ _DESTROY, _STOP, _CLOSE, _OUTPUT, _GET, _GET_REPLY, _CREATE2, _INPUT2, _SET, _SE
 _EVENT_SIZE = 4380
 
 _HAT = {(0, 1): 0, (1, 1): 1, (1, 0): 2, (1, -1): 3, (0, -1): 4, (-1, -1): 5, (-1, 0): 6, (-1, 1): 7}
-_BUTTONS = {  # ad: (bayt, maske)
+_BUTTONS = {  # name: (byte, mask)
     "X": (8, 0x10), "A": (8, 0x20), "B": (8, 0x40), "Y": (8, 0x80),
     "LB": (9, 0x01), "RB": (9, 0x02), "SELECT": (9, 0x10), "START": (9, 0x20), "L3": (9, 0x40), "R3": (9, 0x80),
-    "HOME": (10, 0x01), "FN": (10, 0x04),  # FN: mikrofon tuşu
-    "M4": (10, 0x10), "M3": (10, 0x20), "M2": (10, 0x40), "M1": (10, 0x80),  # sol Fn, sağ Fn, sol arka, sağ arka
+    "HOME": (10, 0x01), "FN": (10, 0x04),  # FN: microphone button
+    "M4": (10, 0x10), "M3": (10, 0x20), "M2": (10, 0x40), "M1": (10, 0x80),  # left Fn, right Fn, left back, right back
 }
-_TOUCH = (("C", 33, 480), ("Z", 37, 1440))  # dokunmatik yüzeyin sol / sağ yarısına basış
+_TOUCH = (("C", 33, 480), ("Z", 37, 1440))  # click on the left / right half of the touchpad
 _IDLE_TOUCH = b"\x80\0\0\0"
 
 
@@ -101,7 +101,7 @@ class EdgePad:
             r[9] |= 0x04
         if out.rt or "RT" in pad:
             r[9] |= 0x08
-        # DualSense eksenleri: x sağ, y yukarı, z oyuncuya doğru
+        # DualSense axes: x right, y up, z toward the player
         pitch, roll, yaw = out.gyro
         ax, ay, az = out.accel
         struct.pack_into("<6hI", r, 16, *(_short(v * GYRO_PER_DPS) for v in (pitch, yaw, -roll)),
@@ -144,7 +144,7 @@ class EdgePad:
                 number, = struct.unpack_from("<I", event, 4)
                 self._write(_SET_REPLY, struct.pack("<IH", number, 0))
             elif kind in (_STOP, _CLOSE):
-                self._motors = (0, 0)  # kapanan oyunun titreşimi açık kalmasın
+                self._motors = (0, 0)  # don't leave rumble on from a game that closed
 
     def _output(self, data: bytes) -> None:
         if len(data) < 40 or data[0] != 2:

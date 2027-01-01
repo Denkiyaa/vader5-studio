@@ -1,11 +1,11 @@
-"""Vader 5 Pro HID protokolü: paket kurma ve çözme. Cihaz erişimi yok, saf fonksiyonlar.
+"""Vader 5 Pro HID protocol: building and parsing packets. Pure functions, no device access.
 
-İki firmware ailesi var:
-  legacy  7.1.x   sağlama toplamı yükün hemen ardında
-  gpa6    7.2.x+  sağlama toplamı 31. baytta, ayar komutları farklı
+There are two firmware families:
+  legacy  7.1.x   checksum right after the payload
+  gpa6    7.2.x+  checksum in byte 31, different config commands
 
-Giriş raporu (0xEF) ikisinde de aynı yerleşimdedir.
-Kaynaklar: SDL, tux-invader, OpenVader, OpenFlydigi, padctl (bkz. README).
+The input report (0xEF) has the same layout in both.
+Sources: SDL, tux-invader, OpenVader, OpenFlydigi, padctl (see README).
 """
 
 from __future__ import annotations
@@ -25,17 +25,17 @@ MAGIC = b"\x5a\xa5"
 INFO, NICKNAME, HW_STATUS, UID = 0x01, 0x02, 0x03, 0x04
 STATUS, SET_REPORT, RUMBLE, FEATURE, SLEEP, ACQUIRE = 0x10, 0x11, 0x12, 0x13, 0x17, 0x1C
 SET_GLOBAL, PROFILES = 0xA0, 0xA1
-RAM_READ, RAM_WRITE = 0xA3, 0xA4  # yalnızca gpa6
-LED_READ, LED_START, LED_PACK = 0xA7, 0xA8, 0xA9  # yalnızca legacy
+RAM_READ, RAM_WRITE = 0xA3, 0xA4  # gpa6 only
+LED_READ, LED_START, LED_PACK = 0xA7, 0xA8, 0xA9  # legacy only
 INPUT = 0xEF
 
-# Asla gönderilmemesi gerekenler: önyükleyici, fabrika sıfırlama, kimlik yazma.
+# Must never be sent: bootloader, factory reset, ID write.
 FORBIDDEN = frozenset({0x1F, 0xAF, 0xFD, 0xFE})
 
 GPA6_MIN_FIRMWARE = 0x7200
 MODELS = {130: "Vader 5 Pro", 144: "Vader 5 Pro Dragon Ball", 145: "Vader 5 Pro Honkai Impact 3rd"}
 
-# (bayt, maske, ad)
+# (byte, mask, name)
 BUTTON_BITS = (
     (11, 0x01, "UP"), (11, 0x02, "RIGHT"), (11, 0x04, "DOWN"), (11, 0x08, "LEFT"),
     (11, 0x10, "A"), (11, 0x20, "B"), (11, 0x40, "SELECT"), (11, 0x80, "X"),
@@ -59,9 +59,9 @@ class ProtocolError(RuntimeError):
 
 def frame(cmd: int, payload: bytes = b"", gpa6: bool = False) -> bytes:
     if cmd in FORBIDDEN:
-        raise ProtocolError(f"0x{cmd:02X} komutu tehlikeli, gönderilmez")
+        raise ProtocolError(f"command 0x{cmd:02X} is dangerous and is never sent")
     if len(payload) > (27 if gpa6 else 26):
-        raise ProtocolError("yük çok uzun")
+        raise ProtocolError("payload too long")
     body = bytearray(FRAME)
     body[0:2] = MAGIC
     body[2] = cmd
@@ -82,13 +82,13 @@ def checksum_ok(data: bytes) -> bool:
     return len(data) >= FRAME and sum(data[2:31]) & 0xFF == data[31]
 
 
-# --- Giriş ---
+# --- Input ---
 
-_INPUT = struct.Struct("<4hI2B6h")  # 3. bayttan: 4 çubuk ekseni, tuş bitleri, tetikler, gyro, ivme
+_INPUT = struct.Struct("<4hI2B6h")  # from byte 3: 4 stick axes, button bits, triggers, gyro, acceleration
 
 
 class Input:
-    """Bir giriş raporu. Y eksenlerinde yukarı pozitiftir."""
+    """One input report. Up is positive on the Y axes."""
 
     __slots__ = ("lx", "ly", "rx", "ry", "bits", "lt", "rt", "gyro", "accel")
 
@@ -112,7 +112,7 @@ def bits_for(*names: str) -> int:
 
 
 def parse_input(data: bytes, verify: bool = False) -> Input | None:
-    """verify: gpa6 kablosuzda bozuk raporlar geliyor; sağlaması tutmayanları at."""
+    """verify: gpa6 delivers corrupt reports over wireless; drop those with a bad checksum."""
     if len(data) < 29 or data[2] != INPUT or data[0] != 0x5A or data[1] != 0xA5:
         return None
     if verify and len(data) >= FRAME and (not checksum_ok(data) or not any(data[17:29])):
@@ -122,7 +122,7 @@ def parse_input(data: bytes, verify: bool = False) -> Input | None:
 
 
 def build_input(state: Input) -> bytes:
-    """parse_input'un tersi; sahte kumanda ve testler için."""
+    """The inverse of parse_input, for the fake controller and tests."""
     body = bytearray(FRAME)
     body[0:3] = MAGIC + bytes([INPUT])
     _INPUT.pack_into(body, 3, state.lx, state.ly, state.rx, state.ry, state.bits, state.lt, state.rt,
@@ -131,7 +131,7 @@ def build_input(state: Input) -> bytes:
     return bytes(body)
 
 
-# --- Kimlik ve durum ---
+# --- Identity and status ---
 
 @dataclass(frozen=True)
 class Info:
@@ -168,7 +168,7 @@ def parse_info(data: bytes) -> Info | None:
 
 
 def third_party_allowed(data: bytes) -> bool | None:
-    """0x10 yanıtı: üçüncü taraf programların kumandayı devralmasına izin var mı?"""
+    """Reply to 0x10: may third-party programs take over the controller?"""
     if len(data) < 10 or data[2] != STATUS:
         return None
     return data[9] == 1
@@ -180,7 +180,7 @@ def acquire(on: bool, gpa6: bool) -> bytes:
 
 def stream(on: bool, gpa6: bool) -> bytes:
     flags = bytes([0xFF, on, 0xFF, 0xFF, 0xFF])
-    if gpa6:  # padctl'in donanımda doğrulanan biçimi: uzunluk 0x1D, geri kalanı sıfır
+    if gpa6:  # the form padctl verified on hardware: length 0x1D, the rest zero
         return frame(SET_REPORT, flags + bytes(22), True)
     return frame(SET_REPORT, flags)
 
@@ -193,7 +193,7 @@ def allow_third_party(gpa6: bool) -> bytes:
 
 def sleep_minutes(minutes: int, gpa6: bool) -> bytes:
     if not 0 <= minutes <= 255:
-        raise ProtocolError("uyku süresi 0-255 dakika olmalı")
+        raise ProtocolError("the sleep time must be 0-255 minutes")
     return frame(SET_GLOBAL, bytes([32, minutes]), True) if gpa6 else frame(SLEEP, bytes([minutes]))
 
 
@@ -203,11 +203,11 @@ def rumble(left: int, right: int, trig_left: int = 0, trig_right: int = 0, gpa6:
 
 
 def xinput_rumble(left: int, right: int) -> bytes:
-    """Arayüz 0 için standart XInput titreşim paketi."""
+    """Standard XInput rumble packet for interface 0."""
     return bytes([0, 8, 0, max(0, min(255, int(left))), max(0, min(255, int(right))), 0, 0, 0])
 
 
-# Kumandanın kendi anahtarları (yalnızca legacy): numara -> ad
+# The controller's own switches (legacy only): number -> name
 FEATURES = {1: "fast_swap", 3: "gyro_debounce", 5: "stick_debounce", 6: "stick_autocal", 7: "stick_rebound"}
 
 
@@ -225,9 +225,9 @@ def set_feature(name: str, on: bool) -> bytes:
     return frame(FEATURE, bytes([number, bool(on)]))
 
 
-# --- Işık ---
+# --- Lights ---
 
-EFFECTS = {  # ad: (en az renk, en çok renk, hareketli mi, gpa6 kipi veya None)
+EFFECTS = {  # name: (min colors, max colors, animated, gpa6 mode or None)
     "controller": (0, 0, False, None),
     "off": (0, 0, False, 0),
     "static": (1, 1, False, 1),
@@ -239,7 +239,7 @@ EFFECTS = {  # ad: (en az renk, en çok renk, hareketli mi, gpa6 kipi veya None)
     "strobe": (1, 1, True, None),
 }
 LED_HEADER = 20
-_LOOP_TIME = (50, 36, 26, 18, 13, 9, 6, 4, 2, 1)  # hız 1..10; büyük değer daha yavaş
+_LOOP_TIME = (50, 36, 26, 18, 13, 9, 6, 4, 2, 1)  # speed 1..10; a larger value is slower
 
 
 def parse_color(text: str) -> tuple[int, int, int]:
@@ -257,16 +257,16 @@ def led_colors(led: dict) -> list[tuple[int, int, int]]:
 
 def led_geometry(blob: bytes) -> tuple[int, int]:
     if len(blob) <= LED_HEADER or blob[0] != 0 or blob[1] not in (2, 3) or not blob[7]:
-        raise ProtocolError("beklenmeyen ışık verisi")
+        raise ProtocolError("unexpected light data")
     leds = blob[7]
     frames = (len(blob) - LED_HEADER) // (leds * 3)
     if not frames:
-        raise ProtocolError("beklenmeyen ışık verisi")
+        raise ProtocolError("unexpected light data")
     return leds, frames
 
 
 def build_led_legacy(led: dict, original: bytes) -> bytes:
-    """Kumandadan okunan verinin yerleşimini koruyarak yeni kareler üretir."""
+    """Builds new frames, keeping the layout of the data read from the controller."""
     leds, frames = led_geometry(original)
     effect = led["effect"]
     colors = led_colors(led)
@@ -306,7 +306,7 @@ def build_led_legacy(led: dict, original: bytes) -> bytes:
         code, last = 2, min(frames, 2) - 1
         grid[0] = [colors[0]] * leds
     else:
-        raise ProtocolError(f"bilinmeyen efekt: {effect}")
+        raise ProtocolError(f"unknown effect: {effect}")
     out = bytearray(original)
     speed = max(1, min(10, int(led.get("speed", 5))))
     out[2:10] = bytes([0, 0, last, _LOOP_TIME[speed - 1], max(0, min(100, int(led.get("brightness", 60)))),
@@ -326,11 +326,11 @@ def crc16(data: bytes) -> int:
 
 
 def build_led_gpa6(led: dict) -> bytes:
-    """LGHT v2 bloğu (RAM 4). Bu firmware yalnızca hazır efektleri destekler."""
+    """LGHT v2 block (RAM 4). This firmware only supports built-in effects."""
     effect = led["effect"]
     mode = EFFECTS[effect][3]
     if mode is None:
-        raise ProtocolError("bu efekt 7.2 firmware'inde yok")
+        raise ProtocolError("this effect is not available on firmware 7.2")
     brightness = max(0, min(100, int(led.get("brightness", 60))))
     speed = max(1, min(10, int(led.get("speed", 5)))) * 10
     colors = led_colors(led)
@@ -342,7 +342,7 @@ def build_led_gpa6(led: dict) -> bytes:
         payload += bytes(c for color in colors for c in color)
     elif mode == 4:
         payload += bytes([brightness, speed])
-    payload.append(0)  # titreşimle birlikte yanma kapalı
+    payload.append(0)  # lighting up with rumble is off
     header = b"LGHT" + struct.pack("<HI", 2, len(payload))
     body = header + struct.pack("<H", sum(header) & 0xFFFF) + payload + struct.pack("<H", sum(payload) & 0xFFFF)
     return struct.pack("<HH", len(body) + 4, crc16(body)) + body

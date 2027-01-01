@@ -1,6 +1,6 @@
 #!/bin/bash
-# Bütün testleri ve gerçek çekirdek + udev + SDL3 denemesini çalıştırır. Sistemi salt okunur paylaşan bir QEMU makinesi açar;
-# root gerektirmez, bu bilgisayarda bir şey değiştirmez. Gerekenler: qemu, virtiofsd, sdl3, KVM.
+# Runs all tests plus the real kernel + udev + SDL3 check in a QEMU machine that shares this system read-only.
+# Needs no root and changes nothing on this computer. Requires qemu, virtiofsd, sdl3 and KVM. SHOTS=1 prints screenshots.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d); trap 'kill $fs 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -12,4 +12,4 @@ timeout 110 qemu-system-x86_64 -enable-kvm -cpu host -smp 6 -m 2G -nographic -no
   -kernel "/usr/lib/modules/$(uname -r)/vmlinuz" \
   -append "root=root rootfstype=virtiofs ro console=ttyS0 quiet panic=-1 ${SHOTS:+SHOTS=1} init=/bin/bash -- $here/vm_init.sh" \
   </dev/null | tee "$work/out" | tr -d '\r'
-grep -q "VM-TAMAM" "$work/out"
+grep -q "VM-OK" "$work/out"

@@ -1,7 +1,7 @@
-"""Ayarlar: varsayılanlar, doğrulama, kaydetme. Tek JSON dosyası.
+"""Settings: defaults, validation, saving. A single JSON file.
 
-Dosya: ~/.config/vader5-studio/config.json
-Bir oyun profili yalnızca genel ayarlardan farklı bölümleri tutar.
+File: ~/.config/vader5-studio/config.json
+A game profile only holds the sections that differ from the general settings.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ SECTIONS = ("buttons", "shift_buttons", "sticks", "triggers", "gyro", "rumble", 
 
 _STICK = {
     "mode": "stick",  # stick | mouse | wasd | arrows | scroll
-    "deadzone": 0.05, "outer": 0.02, "curve": 1.0,  # 1 düz; >1 hassas; <1 hızlı
+    "deadzone": 0.05, "outer": 0.02, "curve": 1.0,  # 1 linear; >1 finer; <1 faster
     "invert_x": False, "invert_y": False, "speed": 900.0,
 }
 _TRIGGER = {"start": 0.0, "end": 1.0, "hair": False}
@@ -40,17 +40,17 @@ DEFAULTS = {
         "triggers": {"left": dict(_TRIGGER), "right": dict(_TRIGGER)},
         "gyro": {
             "output": "off",  # off | mouse | right | left
-            "activation": "always",  # always | hold | toggle ("gyro" eylemi atanan tuşla)
-            "sensitivity": 15.0,  # fare: derece başına piksel; çubuk: tam itiş için 200/değer kat hız
+            "activation": "always",  # always | hold | toggle (with the button assigned to "gyro")
+            "sensitivity": 15.0,  # mouse: pixels per degree; stick: full tilt at 200/value times the speed
             "vertical": 1.0, "invert_x": False, "invert_y": False,
             "space": "player",  # player | controller
-            "tighten": 1.0,  # bu hızın (derece/sn) altındaki titreme yumuşatılır
-            "stick_min": 0.0,  # oyunun kendi ölü bölgesini aşmak için en az çubuk itişi
+            "tighten": 1.0,  # shake below this speed (degrees/s) is smoothed
+            "stick_min": 0.0,  # minimum stick tilt, to get past the game's own deadzone
         },
         "rumble": {"left": 1.0, "right": 1.0, "triggers": 0.0},
         "led": {"effect": "controller", "colors": ["#ff5a1f"], "brightness": 60, "speed": 5},
     },
-    "profiles": [],  # {"name", "app_id" | None, "process", "overrides": {bölüm: ...}}
+    "profiles": [],  # {"name", "app_id" | None, "process", "overrides": {section: ...}}
 }
 
 
@@ -76,7 +76,7 @@ def key_code(name: str) -> int | None:
 
 
 def parse_action(action: str, macros=()) -> tuple[str, object]:
-    """'key:KEY_LEFTCTRL+KEY_C' -> ('key', (29, 46)). Geçersizse ConfigError."""
+    """'key:KEY_LEFTCTRL+KEY_C' -> ('key', (29, 46)). Raises ConfigError if invalid."""
     if action in SPECIAL:
         return action, None
     kind, _, value = action.partition(":")
@@ -92,32 +92,32 @@ def parse_action(action: str, macros=()) -> tuple[str, object]:
         return kind, 1 if value == "up" else -1
     if kind == "macro" and value in macros:
         return kind, value
-    raise ConfigError(f"Geçersiz eylem: {action}")
+    raise ConfigError(f"Invalid action: {action}")
 
 
 def _number(value, low, high, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
-        raise ConfigError(f"{name} {low} ile {high} arasında olmalı")
+        raise ConfigError(f"{name} must be between {low} and {high}")
     return value
 
 
 def _choice(value, options, name):
     if value not in options:
-        raise ConfigError(f"{name}: geçersiz değer {value!r}")
+        raise ConfigError(f"{name}: invalid value {value!r}")
     return value
 
 
 def _merge(default: dict, given, name: str) -> dict:
-    """Bilinmeyen alanları atar, eksikleri varsayılanla doldurur, türleri denetler."""
+    """Drops unknown fields, fills missing ones with defaults and checks types."""
     if not isinstance(given, dict):
-        raise ConfigError(f"{name}: nesne bekleniyordu")
+        raise ConfigError(f"{name}: expected an object")
     out = copy.deepcopy(default)
     for key, value in given.items():
         if key not in out:
             continue
         old = out[key]
         if isinstance(old, bool) != isinstance(value, bool) and isinstance(old, bool):
-            raise ConfigError(f"{name}.{key}: evet/hayır bekleniyordu")
+            raise ConfigError(f"{name}.{key}: expected true/false")
         out[key] = _merge(old, value, f"{name}.{key}") if isinstance(old, dict) else value
     return out
 
@@ -125,13 +125,13 @@ def _merge(default: dict, given, name: str) -> dict:
 def _check_section(name: str, value, macros) -> object:
     if name in ("buttons", "shift_buttons"):
         if not isinstance(value, dict):
-            raise ConfigError("Tuş atamaları hatalı")
+            raise ConfigError("Invalid button assignments")
         out = {}
         for button, binding in value.items():
-            _choice(button, BUTTONS, "tuş")
+            _choice(button, BUTTONS, "button")
             binding = _merge(_BINDING, binding, button)
             parse_action(binding["action"], macros)
-            _number(binding["turbo"], 0, 30, "Turbo hızı")
+            _number(binding["turbo"], 0, 30, "Turbo rate")
             if binding != _BINDING:
                 out[button] = binding
         return out
@@ -139,58 +139,58 @@ def _check_section(name: str, value, macros) -> object:
     if name == "sticks":
         for side in ("left", "right"):
             stick = value[side]
-            _choice(stick["mode"], ("stick", "mouse", "wasd", "arrows", "scroll"), "çubuk kipi")
-            _number(stick["deadzone"], 0, 0.9, "Ölü bölge")
-            _number(stick["outer"], 0, 0.5, "Dış ölü bölge")
-            _number(stick["curve"], 0.3, 4, "Eğri")
-            _number(stick["speed"], 50, 5000, "Hız")
+            _choice(stick["mode"], ("stick", "mouse", "wasd", "arrows", "scroll"), "stick mode")
+            _number(stick["deadzone"], 0, 0.9, "Deadzone")
+            _number(stick["outer"], 0, 0.5, "Outer deadzone")
+            _number(stick["curve"], 0.3, 4, "Curve")
+            _number(stick["speed"], 50, 5000, "Speed")
     elif name == "triggers":
         for side in ("left", "right"):
             trigger = value[side]
-            _number(trigger["start"], 0, 0.95, "Tetik başlangıcı")
-            _number(trigger["end"], 0.05, 1, "Tetik sonu")
+            _number(trigger["start"], 0, 0.95, "Trigger start")
+            _number(trigger["end"], 0.05, 1, "Trigger end")
             if trigger["end"] - trigger["start"] < 0.04:
-                raise ConfigError("Tetiğin sonu başlangıcından büyük olmalı")
+                raise ConfigError("Trigger end must be greater than its start")
     elif name == "gyro":
-        _choice(value["output"], ("off", "mouse", "right", "left"), "gyro çıkışı")
-        _choice(value["activation"], ("always", "hold", "toggle"), "gyro etkinleştirme")
-        _choice(value["space"], ("player", "controller"), "gyro dönüş ekseni")
-        _number(value["sensitivity"], 0.5, 100, "Hassasiyet")
-        _number(value["vertical"], 0, 3, "Dikey oran")
-        _number(value["tighten"], 0, 20, "Titreme yumuşatma")
-        _number(value["stick_min"], 0, 0.5, "En az itiş")
+        _choice(value["output"], ("off", "mouse", "right", "left"), "gyro output")
+        _choice(value["activation"], ("always", "hold", "toggle"), "gyro activation")
+        _choice(value["space"], ("player", "controller"), "gyro turning axis")
+        _number(value["sensitivity"], 0.5, 100, "Sensitivity")
+        _number(value["vertical"], 0, 3, "Vertical ratio")
+        _number(value["tighten"], 0, 20, "Shake smoothing")
+        _number(value["stick_min"], 0, 0.5, "Minimum tilt")
     elif name == "rumble":
-        _number(value["left"], 0, 1, "Titreşim")
-        _number(value["right"], 0, 1, "Titreşim")
-        _number(value["triggers"], 0, 1, "Titreşim")
+        _number(value["left"], 0, 1, "Rumble")
+        _number(value["right"], 0, 1, "Rumble")
+        _number(value["triggers"], 0, 1, "Rumble")
     elif name == "led":
-        _choice(value["effect"], EFFECTS, "ışık efekti")
-        _number(value["brightness"], 0, 100, "Parlaklık")
-        _number(value["speed"], 1, 10, "Hız")
+        _choice(value["effect"], EFFECTS, "light effect")
+        _number(value["brightness"], 0, 100, "Brightness")
+        _number(value["speed"], 1, 10, "Speed")
         if not isinstance(value["colors"], list) or not 1 <= len(value["colors"]) <= 10:
-            raise ConfigError("1 ile 10 arasında renk gerekli")
+            raise ConfigError("Between 1 and 10 colors are required")
         for color in value["colors"]:
             try:
                 parse_color(color)
             except (ValueError, AttributeError, TypeError):
-                raise ConfigError(f"Geçersiz renk: {color!r}") from None
+                raise ConfigError(f"Invalid color: {color!r}") from None
     return value
 
 
 def _check_macro(name: str, macro) -> dict:
     macro = _merge({"mode": "once", "gap": 100, "steps": []}, macro, name)
-    _choice(macro["mode"], ("once", "hold", "toggle"), "makro kipi")
-    _number(macro["gap"], 0, 60000, "Tekrar arası")
+    _choice(macro["mode"], ("once", "hold", "toggle"), "macro mode")
+    _number(macro["gap"], 0, 60000, "Repeat delay")
     if not isinstance(macro["steps"], list) or len(macro["steps"]) > 500:
-        raise ConfigError(f"{name}: en çok 500 adım olabilir")
+        raise ConfigError(f"{name}: at most 500 steps are allowed")
     steps = []
     for step in macro["steps"]:
         step = _merge({"action": "pad:A", "kind": "tap", "delay": 50}, step, name)
         kind, _ = parse_action(step["action"])
         if kind not in ("pad", "key", "mouse", "wheel"):
-            raise ConfigError(f"{name}: makro içinde bu eylem kullanılamaz")
-        _choice(step["kind"], ("tap", "press", "release"), "adım türü")
-        _number(step["delay"], 0, 60000, "Bekleme")
+            raise ConfigError(f"{name}: this action cannot be used in a macro")
+        _choice(step["kind"], ("tap", "press", "release"), "step type")
+        _number(step["delay"], 0, 60000, "Delay")
         steps.append(step)
     macro["steps"] = steps
     return macro
@@ -198,32 +198,32 @@ def _check_macro(name: str, macro) -> dict:
 
 def validate(data) -> dict:
     if not isinstance(data, dict):
-        raise ConfigError("Ayar dosyası hatalı")
+        raise ConfigError("Invalid config file")
     out = copy.deepcopy(DEFAULTS)
     out["general"] = _merge(DEFAULTS["general"], data.get("general", {}), "general")
-    _choice(out["general"]["transport"], ("auto", "usb", "hidraw"), "bağlantı")
-    _choice(out["general"]["pad"], ("edge", "xbox"), "kumanda türü")
-    _number(out["general"]["low_battery"], 0, 100, "Pil uyarısı")
+    _choice(out["general"]["transport"], ("auto", "usb", "hidraw"), "connection")
+    _choice(out["general"]["pad"], ("edge", "xbox"), "controller type")
+    _number(out["general"]["low_battery"], 0, 100, "Battery warning")
     macros = data.get("macros", {})
     if not isinstance(macros, dict):
-        raise ConfigError("Makrolar hatalı")
+        raise ConfigError("Invalid macros")
     out["macros"] = {str(name): _check_macro(str(name), macro) for name, macro in macros.items()}
     base = data.get("base", {})
     if not isinstance(base, dict):
-        raise ConfigError("Genel ayarlar hatalı")
+        raise ConfigError("Invalid general settings")
     for section in SECTIONS:
         out["base"][section] = _check_section(section, base.get(section, {}), out["macros"])
     names = set()
     for profile in data.get("profiles", []):
         if not isinstance(profile, dict) or not str(profile.get("name", "")).strip():
-            raise ConfigError("Profilin adı olmalı")
+            raise ConfigError("A profile needs a name")
         name = str(profile["name"]).strip()
         if name in names:
-            raise ConfigError(f"Aynı adda iki profil var: {name}")
+            raise ConfigError(f"Two profiles have the same name: {name}")
         names.add(name)
         app_id = profile.get("app_id")
         if app_id is not None and (isinstance(app_id, bool) or not isinstance(app_id, int)):
-            raise ConfigError("Steam kimliği sayı olmalı")
+            raise ConfigError("The Steam ID must be a number")
         overrides = profile.get("overrides", {})
         out["profiles"].append({
             "name": name, "app_id": app_id, "process": str(profile.get("process") or "").strip(),
@@ -233,7 +233,7 @@ def validate(data) -> dict:
 
 
 def effective(config: dict, profile_name: str | None) -> dict:
-    """Seçili profilin farkları uygulanmış ayarlar."""
+    """The settings with the selected profile's overrides applied."""
     settings = dict(config["base"])
     for profile in config["profiles"]:
         if profile["name"] == profile_name:
@@ -250,7 +250,7 @@ def load(path: str | None = None) -> dict:
     except FileNotFoundError:
         return copy.deepcopy(DEFAULTS)
     except ValueError as e:
-        raise ConfigError(f"Ayar dosyası okunamadı: {e}") from e
+        raise ConfigError(f"Could not read the config file: {e}") from e
     return validate(data)
 
 

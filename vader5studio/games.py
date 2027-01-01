@@ -1,4 +1,4 @@
-"""Çalışan oyunu ve kurulu Steam oyunlarını bulur."""
+"""Finds the running game and the installed Steam games."""
 
 from __future__ import annotations
 
@@ -37,14 +37,14 @@ def steam_games(roots=STEAM_ROOTS) -> list[tuple[int, str]]:
 
 
 class Scanner:
-    """Kendi süreçlerini tarar; ayrıntılar süreç başına bir kez okunur."""
+    """Scans the user's own processes; details are read once per process."""
 
     def __init__(self, proc: str = "/proc"):
         self.proc = proc
         self._known: dict[tuple[str, int], tuple[int | None, frozenset[str]]] = {}
 
     def scan(self) -> list[tuple[int, int | None, frozenset[str]]]:
-        """[(başlangıç zamanı, Steam kimliği, program adları)]"""
+        """[(start time, Steam ID, program names)]"""
         known = {}
         for entry in os.scandir(self.proc):
             if not entry.name.isdigit():
@@ -77,7 +77,7 @@ class Scanner:
 
 
 def match(profiles: list[dict], processes) -> str | None:
-    """En son başlayan eşleşen oyunun profili."""
+    """Profile of the most recently started matching game."""
     best = (-1, None)
     for started, app_id, names in processes:
         for profile in profiles:
@@ -89,7 +89,7 @@ def match(profiles: list[dict], processes) -> str | None:
 
 
 class Watcher(threading.Thread):
-    """/proc taraması giriş döngüsünü geciktirmesin diye ayrı iş parçacığında."""
+    """Runs in its own thread so that scanning /proc doesn't delay the input loop."""
 
     def __init__(self, interval: float = 3.0):
         super().__init__(daemon=True)

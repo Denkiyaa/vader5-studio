@@ -1,9 +1,9 @@
-# Oturumu açık olan kullanıcıya Flydigi Vader 5 Pro ve sanal kol için erişim verir.
+# Gives the logged-in user access to the Flydigi Vader 5 Pro and the virtual controller.
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="37d7", ATTR{idProduct}=="2401", TAG+="uaccess"
 KERNEL=="hidraw*", ATTRS{idVendor}=="37d7", ATTRS{idProduct}=="2401", TAG+="uaccess"
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
-# Steam'in gyrosunu okuduğu sanal DualSense Edge
+# Virtual DualSense Edge that Steam reads the gyro from
 KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"
 KERNEL=="hidraw*", KERNELS=="*054C:0DF2*", TAG+="uaccess"
-# C ve Z'nin bastığı sanal dokunmatik yüzey masaüstünde fare gibi davranmasın
+# Keep the virtual touchpad that C and Z click from acting as a mouse on the desktop
 SUBSYSTEM=="input", ATTRS{uniq}=="02:d5:a7:c4:35:01", ENV{LIBINPUT_IGNORE_DEVICE}="1"

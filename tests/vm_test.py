@@ -1,4 +1,4 @@
-"""run.sh içinde root olarak çalışır: sahte kumanda -> servis -> uhid -> hid-playstation / SDL3."""
+"""Runs as root inside run.sh: fake controller -> service -> uhid -> hid-playstation / SDL3."""
 
 import ctypes as c
 import glob
@@ -19,7 +19,7 @@ for name, result in (("SDL_GetError", c.c_char_p), ("SDL_GetGamepadName", c.c_ch
 
 rig = Rig(edge=True, fw7154=True)
 wait(lambda: rig.daemon.pad)
-print("sanal kol:", rig.daemon.pad_kind)
+print("virtual pad:", rig.daemon.pad_kind)
 assert rig.daemon.pad_kind == "edge"
 nodes = lambda: [d for d in map(evdev.InputDevice, evdev.list_devices()) if d.info.product == 0x0DF2]
 wait(lambda: len(nodes()) >= 3)
@@ -46,11 +46,11 @@ def found():
 wait(found)
 time.sleep(1)
 found()
-assert count.value == 1, f"kol {count.value} kez görünüyor"
+assert count.value == 1, f"pad shows up {count.value} times"
 pad = c.c_void_p(sdl.SDL_OpenGamepad(found()))
 print("SDL:", sdl.SDL_GetGamepadName(pad).decode())
 GYRO, ACCEL = 2, 1
-assert sdl.SDL_GamepadHasSensor(pad, GYRO) and sdl.SDL_GamepadHasSensor(pad, ACCEL), "gyro yok"
+assert sdl.SDL_GamepadHasSensor(pad, GYRO) and sdl.SDL_GamepadHasSensor(pad, ACCEL), "no gyro"
 sdl.SDL_SetGamepadSensorEnabled(pad, GYRO, c.c_bool(True))
 sdl.SDL_SetGamepadSensorEnabled(pad, ACCEL, c.c_bool(True))
 values = (c.c_float * 3)()
@@ -74,14 +74,14 @@ for name, code in buttons.items():
         wait(only, 2)
     except AssertionError:
         raise AssertionError(f"{name}: {[i for i in range(26) if sdl.SDL_GetGamepadButton(pad, i)]} != {code}")
-print("tuşlar tamam:", len(buttons))
-# 100 derece/sn, üç eksen ayrı ayrı; SDL rad/sn: x yunuslama, y sapma, z yatma
+print("buttons ok:", len(buttons))
+# 100 degrees/s on each axis in turn; SDL uses rad/s: x pitch, y yaw, z roll
 raw = round(100 / p.GYRO_DPS)
 for gyro, expected in (((raw, 0, 0), [1.75, 0, 0]), ((0, 0, raw), [0, 1.75, 0]), ((0, raw, 0), [0, 0, -1.75])):
     rig.fake.state = p.Input(gyro=gyro, accel=(0, 0, 4096))
     time.sleep(0.1)
     wait(lambda: all(abs(a - b) < 0.05 for a, b in zip(sensor(GYRO), expected)))
-print("gyro tamam:", sensor(GYRO), "ivme:", sensor(ACCEL))
+print("gyro ok:", sensor(GYRO), "accel:", sensor(ACCEL))
 assert abs(sensor(ACCEL)[1] - 9.8) < 0.3
 rig.fake.state = p.Input(lx=32767, ly=32767, rt=255)
 wait(lambda: (sdl.SDL_UpdateGamepads(), sdl.SDL_GetGamepadAxis(pad, 0) > 32000 and sdl.SDL_GetGamepadAxis(pad, 1) < -32000
@@ -96,11 +96,11 @@ def rumbled(check):
 
 wait(lambda: rumbled(lambda r: r[0] > 200 and 100 < r[1] < 150))
 wait(lambda: rumbled(lambda r: False) or rig.fake.rumbles[-1][:2] == (0, 0))
-print("titreşim tamam:", rig.fake.rumbles[-3:])
+print("rumble ok:", rig.fake.rumbles[-3:])
 rig.configure()
 config = rig.daemon.config
 reply = rig.ask("set_config", config={**config, "general": {**config["general"], "pad": "xbox"}})
 wait(lambda: rig.daemon.pad_kind == "xbox")
 wait(lambda: not nodes())
-print("Xbox'a geçiş tamam")
+print("switch to Xbox ok")
 rig.close()

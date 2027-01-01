@@ -1,6 +1,6 @@
 #!/bin/sh
-# run.sh bunu sanal makinede çağırır; testler bağımsız süreçlerde aynı anda çalışır.
-[ "$VADER5_VM" = 1 ] || { echo "Bunun yerine tests/run.sh"; exit 1; }
+# Called by run.sh inside the virtual machine; the tests run in parallel in separate processes.
+[ "$VADER5_VM" = 1 ] || { echo "Use tests/run.sh instead"; exit 1; }
 cd "$(dirname "$0")" || exit 1
 export PYTHONPATH=.. PYTHONDONTWRITEBYTECODE=1 QT_QPA_PLATFORM=offscreen
 logs=$(mktemp -d) && trap 'rm -r "$logs"' EXIT
@@ -13,5 +13,5 @@ print("\n".join(names(unittest.defaultTestLoader.loadTestsFromNames([f[:-3] for 
 P
 )
 count=$(echo "$tests" | wc -l)
-if echo "$tests" | xargs -P 6 -I{} sh -c 'timeout 60 python3 -W ignore -m unittest "$1" >"$2/$1" 2>&1 || { echo "BASARISIZ: $1"; cat "$2/$1"; exit 1; }' _ {} "$logs"
-then echo "$count test gecti"; else exit 1; fi
+if echo "$tests" | xargs -P 6 -I{} sh -c 'timeout 60 python3 -W ignore -m unittest "$1" >"$2/$1" 2>&1 || { echo "FAILED: $1"; cat "$2/$1"; exit 1; }' _ {} "$logs"
+then echo "$count tests passed"; else exit 1; fi

@@ -1,4 +1,4 @@
-"""Arayüz sayfaları."""
+"""Settings pages."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from .widgets import (DIM, ActionEditor, Check, Combo, ControllerView, CurveView
 
 class Page(QScrollArea):
     title = ""
-    section: str | None = None  # profil bazında özelleştirilebilen bölüm
+    section: str | None = None  # section that can be customized per profile
 
     def __init__(self, settings: Settings):
         super().__init__()
@@ -35,7 +35,7 @@ class Page(QScrollArea):
         head.addWidget(label(self.title, "title"))
         head.addStretch(1)
         self.scope_note = label("", "dim")
-        self.scope_reset = QPushButton("Genel ayara dön")
+        self.scope_reset = QPushButton("Back to general")
         self.scope_reset.clicked.connect(self._reset_scope)
         head.addWidget(self.scope_note)
         head.addWidget(self.scope_reset)
@@ -51,8 +51,8 @@ class Page(QScrollArea):
     def _update_scope(self) -> None:
         scoped = bool(self.section and self.settings.profile())
         custom = scoped and self.settings.is_custom(self.section)
-        self.scope_note.setText(f"“{self.settings.scope}” profiline özel" if custom else
-                                "Genel ayar kullanılıyor; değiştirirsen bu profile özel olur" if scoped else "")
+        self.scope_note.setText(f"Specific to profile “{self.settings.scope}”" if custom else
+                                "Using the general setting; changing it applies to this profile only" if scoped else "")
         self.scope_reset.setVisible(custom)
 
     def reload(self) -> None:
@@ -73,12 +73,12 @@ class Page(QScrollArea):
 
 
 class Overview(Page):
-    title = "Genel Bakış"
+    title = "Overview"
 
     def build(self):
         cards = QHBoxLayout()
         self.values = {}
-        for key, name in (("model", "Kumanda"), ("battery", "Pil"), ("link", "Bağlantı"), ("profile", "Etkin profil")):
+        for key, name in (("model", "Controller"), ("battery", "Battery"), ("link", "Connection"), ("profile", "Active profile")):
             frame, box = card()
             box.setSpacing(4)
             box.addWidget(label(name, "dim"))
@@ -86,31 +86,31 @@ class Overview(Page):
             box.addWidget(self.values[key])
             cards.addWidget(frame, 1)
         self.box.addLayout(cards)
-        frame, box = card("Canlı görünüm", "Tuşlara basıp çubukları oynatarak kumandayı dene.")
+        frame, box = card("Live view", "Press buttons and move the sticks to test the controller.")
         self.view = ControllerView()
         self.view.setMinimumHeight(360)
         box.addWidget(self.view)
         self.box.addWidget(frame)
         line = QHBoxLayout()
-        line.addWidget(label("Profili elle değiştir"))
+        line.addWidget(label("Switch profile manually"))
         self.profile = Combo()
         self.profile.chosen.connect(lambda name: self.client.call("select_profile", name=name))
         line.addWidget(self.profile)
-        line.addWidget(label("Profili olan bir oyun açıldığında kendiliğinden değişir.", "dim", True), 1)
+        line.addWidget(label("Switches by itself when a game with a profile starts.", "dim", True), 1)
         self.box.addLayout(line)
 
     def refresh(self):
         current = self.profile.currentData()
-        self.profile.fill([(None, "Genel")] + [(p["name"], p["name"]) for p in self.settings.config["profiles"]])
+        self.profile.fill([(None, "General")] + [(p["name"], p["name"]) for p in self.settings.config["profiles"]])
         self.profile.select(current)
 
     def on_status(self, s):
         on = s.get("connected")
-        self.values["model"].setText((s.get("model") or "Bağlı değil") + (f"\nFirmware {s['firmware']}" if s.get("firmware") else ""))
+        self.values["model"].setText((s.get("model") or "Not connected") + (f"\nFirmware {s['firmware']}" if s.get("firmware") else ""))
         battery = s.get("battery")
-        self.values["battery"].setText("–" if battery is None else f"%{battery}" + (" · şarj oluyor" if s.get("charging") else ""))
-        self.values["link"].setText(f"{'Kablosuz alıcı' if s['wireless'] else 'USB kablo'}\n{s['rate']:.0f} rapor/sn" if on else "–")
-        self.values["profile"].setText(s.get("profile") or "Genel")
+        self.values["battery"].setText("–" if battery is None else f"{battery}%" + (" · charging" if s.get("charging") else ""))
+        self.values["link"].setText(f"{'Wireless receiver' if s['wireless'] else 'USB cable'}\n{s['rate']:.0f} reports/s" if on else "–")
+        self.values["profile"].setText(s.get("profile") or "General")
         self.profile.select(s.get("profile"))
         if not on:
             self.view.clear()
@@ -120,20 +120,20 @@ class Overview(Page):
 
 
 class Buttons(Page):
-    title = "Tuşlar"
+    title = "Buttons"
     section = "buttons"
 
     def build(self):
         self.current = "M1"
         layers = QHBoxLayout()
-        self.normal, self.shift = QPushButton("Normal", checkable=True), QPushButton("Shift katmanı", checkable=True)
+        self.normal, self.shift = QPushButton("Normal", checkable=True), QPushButton("Shift layer", checkable=True)
         for button, section in ((self.normal, "buttons"), (self.shift, "shift_buttons")):
             button.clicked.connect(lambda _c, s=section: self._layer(s))
             layers.addWidget(button)
-        layers.addWidget(label("Shift katmanı, “Shift” atadığın tuş basılıyken geçerli olan ikinci tuş takımıdır.", "dim", True), 1)
+        layers.addWidget(label("The Shift layer is a second set of assignments, active while a button assigned to “Shift layer” is held.", "dim", True), 1)
         self.box.addLayout(layers)
         body = QHBoxLayout()
-        frame, box = card("", "Düzenlemek için çizimdeki tuşa tıkla ya da kumandada tuşa bas.")
+        frame, box = card("", "Click a button in the drawing or press it on the controller to edit it.")
         self.view = ControllerView(clickable=True)
         self.view.clicked.connect(self._select)
         box.addWidget(self.view, 1)
@@ -143,14 +143,14 @@ class Buttons(Page):
         self.editor = ActionEditor()
         self.editor.changed.connect(lambda action: self._edit(action=action))
         self.note = label("", "dim", True)
-        self.turbo = Slider("Turbo", 0, 30, 1, lambda v: f"{v:.0f} /sn" if v else "Kapalı")
+        self.turbo = Slider("Turbo", 0, 30, 1, lambda v: f"{v:.0f} /s" if v else "Off")
         self.turbo.changed.connect(lambda v: self._edit(turbo=int(v)))
-        self.toggle = Check("Bir basışta aç, tekrar basınca kapat", lambda on: self._edit(turbo_toggle=on))
-        reset = QPushButton("Bu tuşu sıfırla")
+        self.toggle = Check("Press once to start, press again to stop", lambda on: self._edit(turbo_toggle=on))
+        reset = QPushButton("Reset this button")
         reset.clicked.connect(lambda: self._edit(action="default", turbo=0, turbo_toggle=False, redraw=True))
         for widget in (self.name, self.editor, self.note, self.turbo, self.toggle, reset):
             box.addWidget(widget)
-        box.addWidget(label("Atanmış tuşlar", "cardTitle"))
+        box.addWidget(label("Assigned buttons", "cardTitle"))
         self.summary = label("", "dim", True)
         box.addWidget(self.summary)
         box.addStretch(1)
@@ -180,14 +180,14 @@ class Buttons(Page):
     def _summary(self, table):
         self.view.mapped = set(table)
         self.view.update()
-        lines = [f"{button_name(b)} → {describe(v['action'])}" + (f" · turbo {v['turbo']}/sn" if v["turbo"] else "")
+        lines = [f"{button_name(b)} → {describe(v['action'])}" + (f" · turbo {v['turbo']}/s" if v["turbo"] else "")
                  for b, v in table.items()]
-        self.summary.setText("\n".join(lines) or "Henüz atama yok.")
+        self.summary.setText("\n".join(lines) or "No assignments yet.")
         action = table.get(self.current, {}).get("action", "default")
         self.toggle.setEnabled(bool(table.get(self.current, {}).get("turbo")))
         self.turbo.setEnabled(action.split(":")[0] in ("default", "pad", "key", "mouse"))
-        self.note.setText("Turbo tuşu kumandadan yalnızca kısa bir vuruş olarak gelir; “basılı tut” türü eylemler bu tuşta "
-                          "çalışmaz." if self.current == "TURBO" else "")
+        self.note.setText("The controller only sends a short tap for the Turbo button, so “hold” actions do not work "
+                          "on it." if self.current == "TURBO" else "")
         self.note.setVisible(self.current == "TURBO")
 
     def refresh(self):
@@ -215,31 +215,31 @@ class Spin(NoWheel, QSpinBox):
 
 
 class Macros(Page):
-    title = "Makrolar"
+    title = "Macros"
     STEP = {"action": "pad:A", "kind": "tap", "delay": 50}
 
     def build(self):
         self.recording = None
         body = QHBoxLayout()
-        frame, box = card("Makrolar")
+        frame, box = card("Macros")
         frame.setFixedWidth(230)
         self.list = QListWidget(objectName="list")
         self.list.currentRowChanged.connect(lambda _r: self._show())
         box.addWidget(self.list)
-        for text, action in (("Yeni makro", self._add), ("Yeniden adlandır", self._rename), ("Sil", self._delete)):
+        for text, action in (("New macro", self._add), ("Rename", self._rename), ("Delete", self._delete)):
             button = QPushButton(text)
             button.clicked.connect(action)
             box.addWidget(button)
         body.addWidget(frame)
         self.panel, box = card()
-        self.mode = Combo((("once", "Bir kez oynat"), ("hold", "Basılı tutarken tekrarla"), ("toggle", "Aç / kapat, açıkken tekrarla")))
+        self.mode = Combo((("once", "Play once"), ("hold", "Repeat while held"), ("toggle", "Toggle, repeat while on")))
         self.mode.chosen.connect(lambda v: self._change(mode=v))
         self.gap = Spin(minimum=0, maximum=60000, singleStep=10, suffix=" ms")
         self.gap.valueChanged.connect(lambda v: self._change(gap=v))
-        box.addLayout(row("Oynatma", self.mode))
-        box.addLayout(row("Tekrar arası bekleme", self.gap))
+        box.addLayout(row("Playback", self.mode))
+        box.addLayout(row("Delay between repeats", self.gap))
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Eylem", "Tür", "Sonra bekle"])
+        self.table.setHorizontalHeaderLabels(["Action", "Type", "Then wait"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(1, 130)
         self.table.setColumnWidth(2, 130)
@@ -248,17 +248,17 @@ class Macros(Page):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         box.addWidget(self.table)
         buttons = QHBoxLayout()
-        self.record = QPushButton("Kumandadan kaydet", checkable=True)
+        self.record = QPushButton("Record from controller", checkable=True)
         self.record.toggled.connect(self._record)
-        for text, action in (("Adım ekle", self._add_step), ("Yukarı", lambda: self._move(-1)),
-                             ("Aşağı", lambda: self._move(1)), ("Adımı sil", self._delete_step)):
+        for text, action in (("Add step", self._add_step), ("Up", lambda: self._move(-1)),
+                             ("Down", lambda: self._move(1)), ("Delete step", self._delete_step)):
             button = QPushButton(text)
             button.clicked.connect(action)
             buttons.addWidget(button)
         buttons.addStretch(1)
         buttons.addWidget(self.record)
         box.addLayout(buttons)
-        self.hint = label("Makroyu bir tuşa atamak için Tuşlar sayfasında “Makro” seç.", "dim", True)
+        self.hint = label("To assign the macro to a button, choose “Macro” on the Buttons page.", "dim", True)
         box.addWidget(self.hint)
         body.addWidget(self.panel, 1)
         self.box.addLayout(body)
@@ -297,7 +297,7 @@ class Macros(Page):
             editor = ActionEditor(("pad", "key", "mouse", "wheel"))
             editor.set(step["action"])
             editor.changed.connect(lambda v, i=index: self._set_step(i, action=v))
-            kind = Combo((("tap", "Bas-bırak"), ("press", "Bas"), ("release", "Bırak")))
+            kind = Combo((("tap", "Tap"), ("press", "Press"), ("release", "Release")))
             kind.select(step["kind"])
             kind.chosen.connect(lambda v, i=index: self._set_step(i, kind=v))
             delay = Spin(minimum=0, maximum=60000, singleStep=10, suffix=" ms")
@@ -316,15 +316,15 @@ class Macros(Page):
         self.settings.touch()
 
     def _ask_name(self, title, text=""):
-        name, ok = QInputDialog.getText(self, title, "Makro adı:", text=text)
+        name, ok = QInputDialog.getText(self, title, "Macro name:", text=text)
         name = name.strip()
         if ok and name in self.settings.config["macros"] and name != text:
-            QMessageBox.warning(self, title, "Bu adda bir makro zaten var.")
+            QMessageBox.warning(self, title, "A macro with this name already exists.")
             return None
         return name if ok and name else None
 
     def _add(self):
-        if name := self._ask_name("Yeni makro"):
+        if name := self._ask_name("New macro"):
             self.settings.config["macros"][name] = {"mode": "once", "gap": 100, "steps": [dict(self.STEP)]}
             self.settings.touch()
             self.refresh()
@@ -339,7 +339,7 @@ class Macros(Page):
 
     def _rename(self):
         old = self.name
-        if old and (name := self._ask_name("Yeniden adlandır", old)) and name != old:
+        if old and (name := self._ask_name("Rename", old)) and name != old:
             macros = self.settings.config["macros"]
             self.settings.config["macros"] = {name if k == old else k: v for k, v in macros.items()}
             for table in self._tables():
@@ -352,7 +352,7 @@ class Macros(Page):
 
     def _delete(self):
         name = self.name
-        if not name or QMessageBox.question(self, "Makroyu sil", f"“{name}” silinsin mi? Atandığı tuşlar varsayılana döner.") \
+        if not name or QMessageBox.question(self, "Delete macro", f"Delete “{name}”? Buttons assigned to it go back to default.") \
                 != QMessageBox.StandardButton.Yes:
             return
         del self.settings.config["macros"][name]
@@ -386,13 +386,13 @@ class Macros(Page):
         self.table.selectRow(select)
 
     def _record(self, on):
-        self.record.setText("Kaydı bitir" if on else "Kumandadan kaydet")
+        self.record.setText("Stop recording" if on else "Record from controller")
         if on:
             self.recording = {"events": [], "held": set()}
-            self.hint.setText("Kayıt sürüyor: kumandada tuşlara bas, sonra “Kaydı bitir”e tıkla. Mevcut adımların yerini alır.")
+            self.hint.setText("Recording: press buttons on the controller, then click “Stop recording”. This replaces the current steps.")
             return
         recording, self.recording = self.recording, None
-        self.hint.setText("Makroyu bir tuşa atamak için Tuşlar sayfasında “Makro” seç.")
+        self.hint.setText("To assign the macro to a button, choose “Macro” on the Buttons page.")
         if recording and recording["events"] and self.macro is not None:
             self.macro["steps"] = steps_from(recording["events"])
             self._steps_changed(0)
@@ -413,7 +413,7 @@ class Macros(Page):
 
 
 def steps_from(events) -> list[dict]:
-    """Kaydedilen (ms, tuş, basma/bırakma) olaylarını makro adımlarına çevirir."""
+    """Turns recorded (ms, button, press/release) events into macro steps."""
     pressed, clean = set(), []
     for at, name, kind in events:
         if kind == "release" and name not in pressed:
@@ -427,29 +427,29 @@ def steps_from(events) -> list[dict]:
 
 
 class Sticks(Page):
-    title = "Çubuklar"
+    title = "Sticks"
     section = "sticks"
-    MODES = (("stick", "Normal çubuk"), ("mouse", "Fare imleci"), ("wasd", "W A S D"), ("arrows", "Ok tuşları"), ("scroll", "Kaydırma"))
+    MODES = (("stick", "Normal stick"), ("mouse", "Mouse pointer"), ("wasd", "W A S D"), ("arrows", "Arrow keys"), ("scroll", "Scroll"))
 
     def build(self):
         line = QHBoxLayout()
         self.parts = {}
-        for side, name in (("left", "Sol çubuk"), ("right", "Sağ çubuk")):
+        for side, name in (("left", "Left stick"), ("right", "Right stick")):
             frame, box = card(name)
             mode = Combo(self.MODES)
             mode.chosen.connect(lambda v, s=side: self._set(s, "mode", v))
-            box.addLayout(row("Görevi", mode))
+            box.addLayout(row("Acts as", mode))
             sliders = {
-                "deadzone": Slider("Ölü bölge", 0, 0.5, 0.01, percent, "Çubuk kendiliğinden kayıyorsa artır."),
-                "outer": Slider("Dış ölü bölge", 0, 0.3, 0.01, percent, "Tam itişe daha erken ulaşır."),
-                "curve": Slider("Tepki eğrisi", 0.4, 3, 0.05, lambda v: f"{v:.2f}", "1 düz; üstü merkezde daha hassas, altı daha hızlı."),
-                "speed": Slider("Hız", 100, 3000, 50, lambda v: f"{v:.0f}", "Fare ve kaydırma görevinde kullanılır."),
+                "deadzone": Slider("Deadzone", 0, 0.5, 0.01, percent, "Raise this if the stick drifts."),
+                "outer": Slider("Outer deadzone", 0, 0.3, 0.01, percent, "Reaches full tilt earlier."),
+                "curve": Slider("Response curve", 0.4, 3, 0.05, lambda v: f"{v:.2f}", "1 is linear; higher is finer near the center, lower is faster."),
+                "speed": Slider("Speed", 100, 3000, 50, lambda v: f"{v:.0f}", "Used when acting as mouse or scroll."),
             }
             for key, slider in sliders.items():
                 slider.changed.connect(lambda v, s=side, k=key: self._set(s, k, v))
                 box.addWidget(slider)
             checks = {k: Check(t, lambda on, s=side, k=k: self._set(s, k, on))
-                      for k, t in (("invert_x", "Yatayı ters çevir"), ("invert_y", "Dikeyi ters çevir"))}
+                      for k, t in (("invert_x", "Invert horizontal"), ("invert_y", "Invert vertical"))}
             for check in checks.values():
                 box.addWidget(check)
             curve = CurveView()
@@ -457,7 +457,7 @@ class Sticks(Page):
             self.parts[side] = (mode, sliders, checks, curve)
             line.addWidget(frame, 1)
         self.box.addLayout(line)
-        self.swap = Check("Sol ve sağ çubuğun yerini değiştir", lambda on: self.store(self.settings.get("sticks") | {"swap": on}))
+        self.swap = Check("Swap left and right sticks", lambda on: self.store(self.settings.get("sticks") | {"swap": on}))
         self.box.addWidget(self.swap)
 
     def _set(self, side, key, value):
@@ -493,17 +493,17 @@ class Sticks(Page):
 
 
 class Triggers(Page):
-    title = "Tetikler"
+    title = "Triggers"
     section = "triggers"
 
     def build(self):
         line = QHBoxLayout()
         self.parts = {}
-        for side, name in (("left", "Sol tetik (LT)"), ("right", "Sağ tetik (RT)")):
+        for side, name in (("left", "Left trigger (LT)"), ("right", "Right trigger (RT)")):
             frame, box = card(name)
-            start = Slider("Başlangıç", 0, 0.9, 0.01, percent, "Bu noktaya kadar basılmamış sayılır.")
-            end = Slider("Bitiş", 0.05, 1, 0.01, percent, "Bu noktada tam basılmış sayılır.")
-            hair = Check("Anında ateş (hafif dokunuş = tam basış)", lambda on, s=side: self._set(s, "hair", on))
+            start = Slider("Start", 0, 0.9, 0.01, percent, "Counts as not pressed up to this point.")
+            end = Slider("End", 0.05, 1, 0.01, percent, "Counts as fully pressed at this point.")
+            hair = Check("Instant fire (light touch = full press)", lambda on, s=side: self._set(s, "hair", on))
             start.changed.connect(lambda v, s=side: self._set(s, "start", v))
             end.changed.connect(lambda v, s=side: self._set(s, "end", v))
             curve = CurveView()
@@ -513,8 +513,8 @@ class Triggers(Page):
             self.parts[side] = (start, end, hair, curve)
             line.addWidget(frame, 1)
         self.box.addLayout(line)
-        self.box.addWidget(label("Kumandanın arkasındaki mekanik tetik kilidi açıksa tetiğin yolu kısalır; bitiş değerini "
-                                 "ona göre düşürebilirsin.", "dim", True))
+        self.box.addWidget(label("The mechanical trigger lock on the back of the controller shortens the trigger travel; lower the "
+                                 "end value to match when it is on.", "dim", True))
 
     def _set(self, side, key, value):
         data = self.settings.get("triggers")
@@ -550,12 +550,12 @@ class Gyro(Page):
     section = "gyro"
 
     def build(self):
-        frame, box = card("Hareketle nişan alma", "Steam Input’un gyro ayarlarını kullanacaksan çıkışı “Steam / oyun kullansın” bırak. Fare ya da "
-                          "çubuk seçersen gyroyu bu program uygular ve Steam’e hareket gönderilmez.")
+        frame, box = card("Motion aiming", "To use Steam Input’s gyro settings, leave the output on “Let Steam / the game use it”. If you choose mouse or "
+                          "a stick, this app applies the gyro and no motion is sent to Steam.")
         self.combos = {
-            "output": ("Çıkış", Combo((("off", "Steam / oyun kullansın"), ("mouse", "Fare"), ("right", "Sağ çubuk"), ("left", "Sol çubuk")))),
-            "activation": ("Ne zaman çalışsın", Combo((("always", "Her zaman"), ("hold", "Gyro tuşu basılıyken"), ("toggle", "Gyro tuşuyla aç / kapat")))),
-            "space": ("Dönüş ekseni", Combo((("player", "Odaya göre (önerilen)"), ("controller", "Kumandaya göre")))),
+            "output": ("Output", Combo((("off", "Let Steam / the game use it"), ("mouse", "Mouse"), ("right", "Right stick"), ("left", "Left stick")))),
+            "activation": ("When active", Combo((("always", "Always"), ("hold", "While the gyro button is held"), ("toggle", "Toggle with the gyro button")))),
+            "space": ("Turning axis", Combo((("player", "Relative to the room (recommended)"), ("controller", "Relative to the controller")))),
         }
         for key, (text, combo) in self.combos.items():
             combo.chosen.connect(lambda v, k=key: self._set(k, v))
@@ -563,22 +563,22 @@ class Gyro(Page):
         self.warning = label("", "dim", True)
         box.addWidget(self.warning)
         self.box.addWidget(frame)
-        frame, box = card("Hassasiyet")
+        frame, box = card("Sensitivity")
         self.sliders = {
-            "sensitivity": Slider("Hassasiyet", 1, 60, 0.5, lambda v: f"{v:.1f}"),
-            "vertical": Slider("Dikey oran", 0, 2, 0.05, percent),
-            "tighten": Slider("Titreme yumuşatma", 0, 10, 0.5, lambda v: f"{v:.1f} °/sn", "Çok yavaş hareketleri bastırır. Ağır geliyorsa azalt."),
-            "stick_min": Slider("En az çubuk itişi", 0, 0.4, 0.01, percent, "Yalnızca çubuk çıkışında: oyunun ölü bölgesini aşar."),
+            "sensitivity": Slider("Sensitivity", 1, 60, 0.5, lambda v: f"{v:.1f}"),
+            "vertical": Slider("Vertical ratio", 0, 2, 0.05, percent),
+            "tighten": Slider("Shake smoothing", 0, 10, 0.5, lambda v: f"{v:.1f} °/s", "Dampens very slow movement. Lower it if aiming feels heavy."),
+            "stick_min": Slider("Minimum stick tilt", 0, 0.4, 0.01, percent, "Stick output only: gets past the game’s own deadzone."),
         }
         for key, slider in self.sliders.items():
             slider.changed.connect(lambda v, k=key: self._set(k, v))
             box.addWidget(slider)
         self.checks = {k: Check(t, lambda on, k=k: self._set(k, on))
-                       for k, t in (("invert_x", "Yatayı ters çevir"), ("invert_y", "Dikeyi ters çevir"))}
+                       for k, t in (("invert_x", "Invert horizontal"), ("invert_y", "Invert vertical"))}
         for check in self.checks.values():
             box.addWidget(check)
         self.box.addWidget(frame)
-        self.box.addWidget(label("Kendiliğinden kayma olursa kumandayı birkaç saniye masaya bırak; sıfır noktası otomatik ayarlanır.", "dim", True))
+        self.box.addWidget(label("If it drifts, put the controller on a table for a few seconds; the zero point adjusts by itself.", "dim", True))
 
     def _set(self, key, value):
         self.store(self.settings.get("gyro") | {key: value})
@@ -588,7 +588,7 @@ class Gyro(Page):
         data = self.settings.get("gyro")
         actions = {b["action"] for s in ("buttons", "shift_buttons") for b in self.settings.get(s).values()}
         missing = data["output"] != "off" and data["activation"] != "always" and "gyro" not in actions
-        self.warning.setText("⚠ Henüz gyro tuşu yok: Tuşlar sayfasında bir tuşa “Gyro aç / tut” ata." if missing else "")
+        self.warning.setText("⚠ No gyro button yet: assign “Gyro toggle / hold” to a button on the Buttons page." if missing else "")
         self.warning.setVisible(missing)
 
     def refresh(self):
@@ -607,22 +607,22 @@ class Gyro(Page):
 
 
 class Rumble(Page):
-    title = "Titreşim"
+    title = "Rumble"
     section = "rumble"
 
     def build(self):
-        frame, box = card("Titreşim gücü")
+        frame, box = card("Rumble strength")
         self.sliders = {
-            "left": Slider("Sol motor (güçlü)", 0, 1, 0.05, percent),
-            "right": Slider("Sağ motor (hafif)", 0, 1, 0.05, percent),
-            "triggers": Slider("Tetik motorları", 0, 1, 0.05, percent,
-                               "Oyunun titreşimini tetiklere de verir. Kablosuzda titreşim sırasında küçük gecikme yapabilir."),
+            "left": Slider("Left motor (strong)", 0, 1, 0.05, percent),
+            "right": Slider("Right motor (light)", 0, 1, 0.05, percent),
+            "triggers": Slider("Trigger motors", 0, 1, 0.05, percent,
+                               "Also sends the game’s rumble to the triggers. Over wireless this can add a little input delay while rumbling."),
         }
         for key, slider in self.sliders.items():
             slider.changed.connect(lambda v, k=key: self.store(self.settings.get("rumble") | {k: v}))
             box.addWidget(slider)
         line = QHBoxLayout()
-        for text, strong, weak in (("Güçlü motoru dene", 255, 0), ("Hafif motoru dene", 0, 255), ("İkisini dene", 255, 255)):
+        for text, strong, weak in (("Test strong motor", 255, 0), ("Test light motor", 0, 255), ("Test both", 255, 255)):
             button = QPushButton(text)
             button.clicked.connect(lambda _c, a=strong, b=weak: self.client.call("test_rumble", strong=a, weak=b))
             line.addWidget(button)
@@ -637,28 +637,28 @@ class Rumble(Page):
 
 
 class Lights(Page):
-    title = "Işık"
+    title = "Lights"
     section = "led"
-    NAMES = {"controller": "Kumandanın kendi ışığı", "off": "Kapalı", "static": "Sabit renk", "breath": "Nefes",
-             "cycle": "Renk geçişi", "rainbow": "Gökkuşağı", "zones": "Bölge bölge renk", "wave": "Dalga", "strobe": "Yanıp sönme"}
+    NAMES = {"controller": "Controller’s own lighting", "off": "Off", "static": "Solid color", "breath": "Breathing",
+             "cycle": "Color fade", "rainbow": "Rainbow", "zones": "Color per zone", "wave": "Wave", "strobe": "Blinking"}
 
     def build(self):
         self.gpa6 = False
-        frame, box = card("LED şeridi")
+        frame, box = card("LED strip")
         self.effect = Combo()
         self.effect.chosen.connect(lambda v: self._set(effect=v))
-        box.addLayout(row("Efekt", self.effect))
+        box.addLayout(row("Effect", self.effect))
         self.colors = QHBoxLayout()
         holder = QWidget()
         holder.setLayout(self.colors)
         self.color_row = QWidget()
-        self.color_row.setLayout(row("Renkler", holder))
+        self.color_row.setLayout(row("Colors", holder))
         self.color_row.layout().setContentsMargins(0, 0, 0, 0)
         self.colors.setContentsMargins(0, 0, 0, 0)
         box.addWidget(self.color_row)
-        self.brightness = Slider("Parlaklık", 0, 100, 5, lambda v: f"%{v:.0f}")
+        self.brightness = Slider("Brightness", 0, 100, 5, lambda v: f"{v:.0f}%")
         self.brightness.changed.connect(lambda v: self._set(brightness=int(v)))
-        self.speed = Slider("Hız", 1, 10, 1, lambda v: f"{v:.0f}")
+        self.speed = Slider("Speed", 1, 10, 1, lambda v: f"{v:.0f}")
         self.speed.changed.connect(lambda v: self._set(speed=int(v)))
         box.addWidget(self.brightness)
         box.addWidget(self.speed)
@@ -684,13 +684,13 @@ class Lights(Page):
         for index, color in enumerate(colors):
             button = QPushButton()
             button.setFixedSize(38, 32)
-            button.setAccessibleName(f"Renk {index + 1}: {color}")
-            button.setToolTip(f"{color} – değiştirmek için tıkla")
+            button.setAccessibleName(f"Color {index + 1}: {color}")
+            button.setToolTip(f"{color} – click to change")
             button.setStyleSheet(f"background: {color}; border: 1px solid {DIM};")
             button.clicked.connect(lambda _c, i=index: self._pick(colors, i))
             self.colors.addWidget(button)
-        for text, tip, show, change in (("+", "Renk ekle", len(colors) < high, lambda: self._set(colors=colors + [colors[-1]])),
-                                        ("−", "Son rengi çıkar", len(colors) > low, lambda: self._set(colors=colors[:-1]))):
+        for text, tip, show, change in (("+", "Add color", len(colors) < high, lambda: self._set(colors=colors + [colors[-1]])),
+                                        ("−", "Remove last color", len(colors) > low, lambda: self._set(colors=colors[:-1]))):
             if show and high > 1:
                 button = QPushButton(text, toolTip=tip)
                 button.setFixedWidth(42)
@@ -700,7 +700,7 @@ class Lights(Page):
         self.colors.addWidget(spacer, 1)
 
     def _pick(self, colors, index):
-        chosen = QColorDialog.getColor(QColor(colors[index]), self, "Renk seç")
+        chosen = QColorDialog.getColor(QColor(colors[index]), self, "Choose color")
         if chosen.isValid():
             self._set(colors=colors[:index] + [chosen.name()] + colors[index + 1:])
 
@@ -718,34 +718,34 @@ class Lights(Page):
             self.gpa6 = s["gpa6"]
             self.refresh()
         if s.get("led_error"):
-            self.note.setText(f"⚠ Işık ayarlanamadı: {s['led_error']}")
+            self.note.setText(f"⚠ Could not set the lights: {s['led_error']}")
         elif self.gpa6:
-            self.note.setText("7.2 firmware'inde ışık ayarı kumandada kalıcı olabilir. Özgün ayarın yedeklendi; geri almak "
-                              "için “Kumandanın kendi ışığı”nı seç.")
+            self.note.setText("On firmware 7.2 the light setting may stay on the controller. Your original setting was backed up; to restore "
+                              "it, choose “Controller’s own lighting”.")
         else:
-            self.note.setText("Işık ayarı kumandaya kalıcı yazılmaz; kumandayı kapatıp açınca kendi ışığına döner, sürücü yeniden uygular.")
+            self.note.setText("The light setting is not saved on the controller; after a power cycle it returns to its own lighting and the driver applies yours again.")
 
 
 class GameDialog(QDialog):
     def __init__(self, parent, taken, profile=None):
         super().__init__(parent)
-        self.setWindowTitle("Oyun profili")
+        self.setWindowTitle("Game profile")
         self.setMinimumWidth(460)
         self.taken = taken
-        self.game = Combo([(None, "Steam oyunu seç (isteğe bağlı)")] + games.steam_games())
+        self.game = Combo([(None, "Choose a Steam game (optional)")] + games.steam_games())
         self.game.setMaxVisibleItems(20)
-        self.name, self.process = QLineEdit(), QLineEdit(placeholderText="ör. oyun.exe")
+        self.name, self.process = QLineEdit(), QLineEdit(placeholderText="e.g. game.exe")
         self.game.chosen.connect(lambda v: v and self.name.setText(self.game.currentText()))
         box = QVBoxLayout(self)
-        box.addLayout(row("Steam oyunu", self.game))
-        box.addLayout(row("Profil adı", self.name))
-        box.addLayout(row("Program adı", self.process))
-        box.addWidget(label("Steam dışı oyunlar için çalışan programın adını yaz. İkisi de boşsa profil yalnızca elle seçilir.", "dim", True))
+        box.addLayout(row("Steam game", self.game))
+        box.addLayout(row("Profile name", self.name))
+        box.addLayout(row("Program name", self.process))
+        box.addWidget(label("For non-Steam games, enter the name of the running program. If both are empty, the profile is only selected manually.", "dim", True))
         self.error = label("", wrap=True)
         box.addWidget(self.error)
         buttons = QDialogButtonBox()
-        buttons.addButton("Kaydet", QDialogButtonBox.ButtonRole.AcceptRole).setObjectName("primary")
-        buttons.addButton("Vazgeç", QDialogButtonBox.ButtonRole.RejectRole)
+        buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole).setObjectName("primary")
+        buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         box.addWidget(buttons)
@@ -760,7 +760,7 @@ class GameDialog(QDialog):
     def _accept(self):
         name = self.name.text().strip()
         if not name or name in self.taken:
-            self.error.setText("Bu adda bir profil zaten var." if name else "Profile bir ad ver.")
+            self.error.setText("A profile with this name already exists." if name else "Give the profile a name.")
             return
         self.accept()
 
@@ -769,23 +769,23 @@ class GameDialog(QDialog):
 
 
 class Profiles(Page):
-    title = "Oyun Profilleri"
+    title = "Game Profiles"
 
     def build(self):
-        frame, box = card("Profiller", "Oyun açılınca profili kendiliğinden devreye girer. Profilde değiştirmediğin her şey genel ayarlardan gelir.")
+        frame, box = card("Profiles", "A profile turns on by itself when its game starts. Anything you don’t change in it comes from the general settings.")
         self.list = QListWidget(objectName="list")
         self.list.setMinimumHeight(260)
         self.list.itemDoubleClicked.connect(lambda _i: self._edit())
         box.addWidget(self.list)
         line = QHBoxLayout()
-        for text, action in (("Yeni profil", self._add), ("Ayarlarını düzenle", self._edit), ("Oyunu değiştir", self._change), ("Sil", self._delete)):
+        for text, action in (("New profile", self._add), ("Edit settings", self._edit), ("Change game", self._change), ("Delete", self._delete)):
             button = QPushButton(text)
             button.clicked.connect(action)
             line.addWidget(button)
         line.addStretch(1)
         box.addLayout(line)
         self.box.addWidget(frame)
-        self.open_editor = lambda: None  # ana pencere bağlar
+        self.open_editor = lambda: None  # connected by the main window
 
     @property
     def profiles(self):
@@ -799,8 +799,8 @@ class Profiles(Page):
         at = self.list.currentRow()
         self.list.clear()
         for p in self.profiles:
-            target = f"Steam {p['app_id']}" if p["app_id"] is not None else p["process"] or "elle seçilir"
-            self.list.addItem(QListWidgetItem(f"{p['name']}   ·   {target}   ·   {len(p['overrides'])} özel bölüm"))
+            target = f"Steam {p['app_id']}" if p["app_id"] is not None else p["process"] or "selected manually"
+            self.list.addItem(QListWidgetItem(f"{p['name']}   ·   {target}   ·   custom sections: {len(p['overrides'])}"))
         self.list.setCurrentRow(min(max(at, 0), len(self.profiles) - 1))
 
     def _add(self):
@@ -829,7 +829,7 @@ class Profiles(Page):
 
     def _delete(self):
         profile = self._current()
-        if profile and QMessageBox.question(self, "Profili sil", f"“{profile['name']}” profili silinsin mi?") == QMessageBox.StandardButton.Yes:
+        if profile and QMessageBox.question(self, "Delete profile", f"Delete the profile “{profile['name']}”?") == QMessageBox.StandardButton.Yes:
             self.profiles.remove(profile)
             if self.settings.scope == profile["name"]:
                 self.settings.scope = None
@@ -838,16 +838,16 @@ class Profiles(Page):
 
 
 class Device(Page):
-    title = "Kumanda ve Sürücü"
-    FEATURES = (("fast_swap", "Fn + A/B/X/Y ile kumandadaki profili değiştirme"), ("gyro_debounce", "Gyro titreme filtresi"),
-                ("stick_debounce", "Çubuk titreme filtresi"), ("stick_autocal", "Çubukları otomatik ortalama"),
-                ("stick_rebound", "Çubuk geri sekme filtresi"))
+    title = "Controller and Driver"
+    FEATURES = (("fast_swap", "Switch on-board profiles with Fn + A/B/X/Y"), ("gyro_debounce", "Gyro jitter filter"),
+                ("stick_debounce", "Stick jitter filter"), ("stick_autocal", "Automatic stick centering"),
+                ("stick_rebound", "Stick snap-back filter"))
 
     def build(self):
-        frame, box = card("Kumandada saklanan ayarlar", "Bunlar kumandanın içine yazılır ve başka bilgisayarda da geçerli olur.")
-        self.sleep = Combo(((None, "Seç…"), (1, "1 dakika"), (5, "5 dakika"), (15, "15 dakika"), (30, "30 dakika"), (60, "1 saat"), (180, "3 saat")))
+        frame, box = card("Settings stored on the controller", "These are written to the controller and also apply on other computers.")
+        self.sleep = Combo(((None, "Choose…"), (1, "1 minute"), (5, "5 minutes"), (15, "15 minutes"), (30, "30 minutes"), (60, "1 hour"), (180, "3 hours")))
         self.sleep.chosen.connect(lambda v: v is not None and self._send("set_sleep", minutes=v))
-        box.addLayout(row("Uyku süresi", self.sleep))
+        box.addLayout(row("Sleep after", self.sleep))
         self.features = {}
         for name, text in self.FEATURES:
             check = Check(text, lambda on, n=name: self._send("set_feature", name=n, on=on))
@@ -856,37 +856,37 @@ class Device(Page):
         self.feature_note = label("", "dim", True)
         box.addWidget(self.feature_note)
         self.box.addWidget(frame)
-        frame, box = card("Sürücü")
+        frame, box = card("Driver")
         self.info = label("", "dim", True)
         box.addWidget(self.info)
-        self.pad = Combo((("edge", "DualSense Edge (gyro Steam’de çalışır)"), ("xbox", "Xbox Elite 2 (gyro Steam’de görünmez)")))
+        self.pad = Combo((("edge", "DualSense Edge (gyro works in Steam)"), ("xbox", "Xbox Elite 2 (no gyro in Steam)")))
         self.pad.chosen.connect(self._pad)
-        box.addLayout(row("Oyunlar bunu görsün", self.pad))
+        box.addLayout(row("Games see", self.pad))
         self.pad_note = label("", "dim", True)
         box.addWidget(self.pad_note)
-        self.transport = Combo((("auto", "Otomatik (önerilen)"), ("usb", "Yalnızca USB"), ("hidraw", "Yalnızca hidraw")))
+        self.transport = Combo((("auto", "Automatic (recommended)"), ("usb", "USB only"), ("hidraw", "hidraw only")))
         self.transport.chosen.connect(self._transport)
-        box.addLayout(row("Bağlantı yöntemi", self.transport))
-        self.battery = Slider("Pil uyarısı", 0, 50, 10, lambda v: f"%{v:.0f}" if v else "Kapalı", "Uyarı için tepsi simgesi açık olmalı.")
+        box.addLayout(row("Connection method", self.transport))
+        self.battery = Slider("Battery warning", 0, 50, 10, lambda v: f"{v:.0f}%" if v else "Off", "The tray icon must be running for the warning.")
         self.battery.changed.connect(self._battery)
         box.addWidget(self.battery)
         line = QHBoxLayout()
-        for text, args in (("Yeniden başlat", ("restart",)), ("Sürücüyü kapat", ("disable", "--now"))):
+        for text, args in (("Restart", ("restart",)), ("Stop driver", ("disable", "--now"))):
             button = QPushButton(text)
             button.clicked.connect(lambda _c, a=args: self._service(a))
             line.addWidget(button)
         line.addStretch(1)
         box.addLayout(line)
-        box.addWidget(label("Sürücü kapalıyken kumanda sıradan bir Xbox kolu gibi çalışır.", "dim", True))
+        box.addWidget(label("While the driver is stopped, the controller works as a plain Xbox controller.", "dim", True))
         self.box.addWidget(frame)
 
     def _send(self, cmd, **args):
-        self.client.call(cmd, lambda error, _r: error and QMessageBox.warning(self, "Kumanda", error), **args)
+        self.client.call(cmd, lambda error, _r: error and QMessageBox.warning(self, "Controller", error), **args)
 
     def _service(self, args):
         ok, error = service(*args)
         if not ok:
-            QMessageBox.warning(self, "Sürücü", error or "İşlem başarısız.")
+            QMessageBox.warning(self, "Driver", error or "The operation failed.")
 
     def _transport(self, value):
         self.settings.config["general"]["transport"] = value
@@ -911,23 +911,23 @@ class Device(Page):
         self.sleep.setEnabled(on)
         if hw:
             if self.sleep.findData(hw["sleep"]) < 0:
-                self.sleep.addItem(f"{hw['sleep']} dakika" if hw["sleep"] else "Hiç", hw["sleep"])
+                self.sleep.addItem(f"{hw['sleep']} minutes" if hw["sleep"] else "Never", hw["sleep"])
             self.sleep.select(hw["sleep"])
         for name, check in self.features.items():
             known = hw and name in hw["features"]
             check.setVisible(not s["gpa6"])
             check.setEnabled(bool(on and known))
             check.setChecked(bool(known and hw["features"][name]))
-        self.feature_note.setText("Diğer kumanda içi ayarlar 7.2 firmware'inde bu sürücüyle değiştirilemiyor." if s["gpa6"] else "")
+        self.feature_note.setText("This driver cannot change the other on-board settings on firmware 7.2." if s["gpa6"] else "")
         self.feature_note.setVisible(s["gpa6"])
         if self.settings.config["general"]["pad"] == "edge" and s.get("pad") == "xbox":
-            self.pad_note.setText("⚠ DualSense Edge oluşturulamadı (/dev/uhid izni yok), şimdilik Xbox kolu kullanılıyor. "
-                                  "Oturumu kapatıp aç.")
+            self.pad_note.setText("⚠ Could not create the DualSense Edge (no permission for /dev/uhid); using the Xbox controller for now. "
+                                  "Log out and back in.")
         else:
-            self.pad_note.setText("DualSense Edge’de M1-M4 arka tuş, C ve Z dokunmatik yüzeyin sol ve sağ yarısı, FN mikrofon "
-                                  "tuşu olur. LM, RM ve Turbo’nun karşılığı yok; Tuşlar sayfasından atayabilirsin. Oyunda "
-                                  "PlayStation simgeleri görünebilir.")
-        link = {"usb": "USB (doğrudan)", "hidraw": "hidraw (yedek)"}.get(s.get("transport"), "yok")
-        self.info.setText(f"Sürüm {s['version']} · bağlantı: {link} · alıcı firmware: {s.get('receiver_firmware') or '–'}"
-                          + ("\n⚠ Kumandanın kendi Xbox kolu gizlenemedi; oyunlarda iki kumanda görünebilir. "
-                             "Alıcıyı ya da kabloyu çıkarıp yeniden tak." if s.get("basic_pad_hidden") is False else ""))
+            self.pad_note.setText("On the DualSense Edge, M1-M4 are the back buttons, C and Z are the left and right half of the touchpad, and FN "
+                                  "is the microphone button. LM, RM and Turbo have no counterpart; assign them on the Buttons page. Games may "
+                                  "show PlayStation icons.")
+        link = {"usb": "USB (direct)", "hidraw": "hidraw (fallback)"}.get(s.get("transport"), "gone")
+        self.info.setText(f"Version {s['version']} · connection: {link} · receiver firmware: {s.get('receiver_firmware') or '–'}"
+                          + ("\n⚠ Could not hide the controller’s own Xbox pad; games may show two controllers. "
+                             "Unplug the receiver or cable and plug it back in." if s.get("basic_pad_hidden") is False else ""))

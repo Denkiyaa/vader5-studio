@@ -47,7 +47,7 @@ class Protocol(unittest.TestCase):
                 p.frame(cmd)
 
     def test_gpa6_lights_match_vendor_encoder(self):
-        # OpenFlydigi'nin üretici kodlayıcısından aldığı örneklerle birebir
+        # identical to samples OpenFlydigi took from the vendor's encoder
         self.assertEqual(p.build_led_gpa6({"effect": "off"}).hex(), "1400ab3f4c474854020002000000330100000000")
         self.assertEqual(p.build_led_gpa6({"effect": "static", "colors": ["#0d57fe"], "brightness": 67}).hex(),
                          "1800b1524c4748540200060000003701010d57fe4300a601")
@@ -154,7 +154,7 @@ class EngineTests(unittest.TestCase):
 
     def test_gyro_activation_and_direction(self):
         eng = engine(gyro={"output": "mouse", "activation": "hold", "space": "controller"}, buttons={"LM": {"action": "gyro"}})
-        turn = p.Input(gyro=(0, 0, -1638))  # sağa ~100 derece/sn
+        turn = p.Input(gyro=(0, 0, -1638))  # to the right at ~100 degrees/s
         self.assertEqual(sum(o.dx for o in run(eng, turn, 0.5)), 0)
         turn.bits = p.bits_for("LM")
         self.assertAlmostEqual(sum(o.dx for o in run(eng, turn, 1, 1)), 1500, delta=100)
@@ -164,23 +164,23 @@ class EngineTests(unittest.TestCase):
 
 class Config(unittest.TestCase):
     def test_bad_values_rejected(self):
-        for bad in ({"buttons": {"A": {"action": "key:KEY_YOK"}}}, {"buttons": {"A": {"action": "macro:yok"}}},
-                    {"led": {"colors": ["kırmızı"]}}, {"triggers": {"left": {"start": 0.9, "end": 0.5}}},
+        for bad in ({"buttons": {"A": {"action": "key:KEY_NOPE"}}}, {"buttons": {"A": {"action": "macro:nope"}}},
+                    {"led": {"colors": ["reddish"]}}, {"triggers": {"left": {"start": 0.9, "end": 0.5}}},
                     {"sticks": {"left": {"curve": "x"}}}, {"gyro": {"sensitivity": math.nan}}):
             with self.assertRaises(cfg.ConfigError, msg=bad):
                 cfg.validate({"base": bad})
 
     def test_profile_overrides_only_its_sections(self):
         config = cfg.validate({"base": {"rumble": {"left": 0.5}}, "profiles": [
-            {"name": "Oyun", "app_id": 10, "overrides": {"gyro": {"output": "mouse"}}}]})
-        settings = cfg.effective(config, "Oyun")
+            {"name": "Game", "app_id": 10, "overrides": {"gyro": {"output": "mouse"}}}]})
+        settings = cfg.effective(config, "Game")
         self.assertEqual((settings["gyro"]["output"], settings["rumble"]["left"]), ("mouse", 0.5))
         self.assertEqual(cfg.effective(config, None)["gyro"]["output"], "off")
         self.assertEqual(cfg.validate(copy.deepcopy(config)), config)
 
     def test_game_match(self):
-        profiles = [{"name": "a", "app_id": 10, "process": ""}, {"name": "b", "app_id": None, "process": "Oyun.exe"}]
-        running = [(5, 10, frozenset({"x"})), (9, None, frozenset({"oyun.exe"}))]
+        profiles = [{"name": "a", "app_id": 10, "process": ""}, {"name": "b", "app_id": None, "process": "Game.exe"}]
+        running = [(5, 10, frozenset({"x"})), (9, None, frozenset({"game.exe"}))]
         self.assertEqual(games.match(profiles, running), "b")
         self.assertEqual(games.match(profiles, running[:1]), "a")
         self.assertIsNone(games.match(profiles, []))

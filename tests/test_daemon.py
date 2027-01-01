@@ -1,4 +1,4 @@
-"""Uçtan uca: sahte kumanda -> servis -> gerçek uinput aygıtları -> evdev ile okuma. /dev/uinput gerekir."""
+"""End to end: fake controller -> service -> real uinput devices -> read back with evdev. Needs /dev/uinput."""
 
 import errno
 import json
@@ -33,18 +33,18 @@ pad.erase_effect(number)
 
 
 def no_edge():
-    raise PermissionError(errno.EACCES, "uhid yok")
+    raise PermissionError(errno.EACCES, "no uhid")
 
 
 class Rig:
     def __init__(self, edge=False, **fake):
-        if os.environ.get("VADER5_VM") != "1":  # sanal klavye ve fare gerçek masaüstüne basardı
-            raise unittest.SkipTest("yalnızca sanal makinede: tests/run.sh")
+        if os.environ.get("VADER5_VM") != "1":  # the virtual keyboard and mouse would type into the real desktop
+            raise unittest.SkipTest("only in the virtual machine: tests/run.sh")
         self.dir = tempfile.TemporaryDirectory()
         self.fake = FakeController(**fake)
         self.fake.start()
         self.path = os.path.join(self.dir.name, "s.sock")
-        self.found = transport.Found("/yok", "/dev/yok", 1)
+        self.found = transport.Found("/nonexistent", "/dev/nonexistent", 1)
         self.links = [self.fake]
         self.daemon = d.Daemon(self.path, os.path.join(self.dir.name, "config.json"), self.open, lambda: self.found,
                                **({} if edge else {"make_edge": no_edge}))
@@ -66,7 +66,7 @@ class Rig:
 
     def open(self, kind, _found):
         if not self.links:
-            raise transport.Disconnected(errno.ENODEV, "yok")
+            raise transport.Disconnected(errno.ENODEV, "gone")
         return self.links.pop(0).transport()
 
     def ask(self, cmd, **args):
@@ -104,7 +104,7 @@ def wait(check, timeout=5):
         if check():
             return
         time.sleep(0.005)
-    raise AssertionError("zaman aşımı")
+    raise AssertionError("timed out")
 
 
 def next_event(device, kind, code, timeout=2):
@@ -114,10 +114,10 @@ def next_event(device, kind, code, timeout=2):
             for event in device.read():
                 if (event.type, event.code) == (kind, code):
                     return event
-    raise AssertionError(f"olay gelmedi: {kind} {code}")
+    raise AssertionError(f"event did not arrive: {kind} {code}")
 
 
-@unittest.skipUnless(os.access("/dev/uinput", os.W_OK), "/dev/uinput yok")
+@unittest.skipUnless(os.access("/dev/uinput", os.W_OK), "no /dev/uinput")
 class DaemonTests(unittest.TestCase):
     def rig(self, **fake):
         rig = Rig(**fake)
@@ -182,14 +182,14 @@ class DaemonTests(unittest.TestCase):
             delays.append(next_event(rig.pad, e.EV_KEY, e.BTN_A).timestamp() - started)
             time.sleep(0.004)
         delays.sort()
-        print(f"\ngecikme: ortanca {delays[30] * 1000:.2f} ms, en kötü {delays[-1] * 1000:.2f} ms (500 Hz raporla)")
+        print(f"\nlatency: median {delays[30] * 1000:.2f} ms, worst {delays[-1] * 1000:.2f} ms (at 500 Hz reports)")
         self.assertLess(delays[30], 0.006)
 
     def test_rumble_from_game(self):
         rig = self.rig()
         rig.configure(rumble={"left": 0.5, "right": 1.0})
         rig.ready()
-        # Ayrı süreç: evdev yükleme sırasında GIL'i tutar, aynı süreçteki servis yanıt veremezdi.
+        # Separate process: evdev holds the GIL during the upload, so a service in this process could not reply.
         game = subprocess.Popen([sys.executable, "-c", GAME, rig.pad.path])
         wait(lambda: (128, 128, 0, 0) in rig.fake.rumbles)
         wait(lambda: rig.fake.rumbles[-1] == (0, 0, 0, 0))
@@ -198,7 +198,7 @@ class DaemonTests(unittest.TestCase):
 
     def test_lights_legacy_and_restore(self):
         rig = self.rig()
-        rig.fake.drop_next = {p.LED_START, p.LED_PACK}  # kayıp yanıtlar yeniden denenir
+        rig.fake.drop_next = {p.LED_START, p.LED_PACK}  # lost replies are retried
         rig.configure(led={"effect": "static", "colors": ["#ff0000"], "brightness": 80})
         wait(lambda: rig.fake.led[20:50] == b"\xff\0\0" * 10 and rig.fake.led[6] == 80, 8)
         self.assertEqual(len(rig.fake.led), 320)
@@ -212,7 +212,7 @@ class DaemonTests(unittest.TestCase):
         led = {"effect": "breath", "colors": ["#112233", "#445566"], "brightness": 50, "speed": 7}
         rig.configure(led=led)
         wait(lambda: rig.fake.ram4 == p.build_led_gpa6(led))
-        with open(os.path.join(rig.dir.name, "isik-yedek-2.bin"), "rb") as f:
+        with open(os.path.join(rig.dir.name, "light-backup-2.bin"), "rb") as f:
             self.assertEqual(f.read(), original)
         rig.configure(led={"effect": "zones"})
         wait(lambda: rig.daemon.status()["led_error"])
@@ -260,7 +260,7 @@ class DaemonTests(unittest.TestCase):
         wait(lambda: rig.daemon.status()["problem"] == "no_device")
         rig.fake = FakeController()
         rig.fake.start()
-        rig.links, rig.found = [rig.fake], transport.Found("/yok", "/dev/yok", 1)
+        rig.links, rig.found = [rig.fake], transport.Found("/nonexistent", "/dev/nonexistent", 1)
         wait(lambda: rig.daemon.status()["connected"])
 
     def test_controller_left_clean(self):
@@ -281,13 +281,13 @@ class DaemonTests(unittest.TestCase):
         self.assertEqual(rig.daemon.profile, "P1")
         for bad in ({"config": []}, {"config": {"base": {"led": {"effect": "x"}}}}):
             self.assertFalse(rig.ask("set_config", **bad)["ok"])
-        rig.sock.sendall(b"bozuk\n[]\n")
-        self.assertFalse(rig.ask("yok")["ok"])
+        rig.sock.sendall(b"broken\n[]\n")
+        self.assertFalse(rig.ask("gone")["ok"])
         self.assertTrue(rig.ask("hello")["ok"])
 
 
 class FakeUsb:
-    """pyusb aygıtının kullanılan kısmı."""
+    """The part of a pyusb device that we use."""
 
     class Endpoint:
         def __init__(self, address):
@@ -325,7 +325,7 @@ class FakeUsb:
         assert (endpoint, size) == (0x82, 32)
         time.sleep(0.002)
         if self.dead:
-            raise usb.core.USBError("yok", None, errno.ENODEV)
+            raise usb.core.USBError("gone", None, errno.ENODEV)
         return p.build_input(p.Input())
 
     def write(self, endpoint, data, timeout):
@@ -339,7 +339,7 @@ class UsbTests(unittest.TestCase):
         dev = FakeUsb()
         with mock.patch.object(usb.util, "claim_interface"), mock.patch.object(usb.util, "release_interface"), \
                 mock.patch.object(usb.util, "dispose_resources"):
-            link = transport.UsbTransport(transport.Found("/yok", None, 1), dev)
+            link = transport.UsbTransport(transport.Found("/nonexistent", None, 1), dev)
             self.assertEqual(dev.kernel, set())
             select.select([link], [], [], 1)
             self.assertTrue(p.parse_input(link.read_all()[0]))
@@ -349,7 +349,7 @@ class UsbTests(unittest.TestCase):
             self.assertEqual(dev.written, [(6, p.frame(p.INFO)), (5, bytes([0, 8, 0, 10, 20, 0, 0, 0]))])
             self.assertEqual(dev.kernel, {0, 1, 2, 3})
             dev.dead = True
-            link = transport.UsbTransport(transport.Found("/yok", None, 1), dev)
+            link = transport.UsbTransport(transport.Found("/nonexistent", None, 1), dev)
             with self.assertRaises(transport.Disconnected):
                 for _ in range(100):
                     select.select([link], [], [], 1)
@@ -365,7 +365,7 @@ class UsbTests(unittest.TestCase):
 
             def claim(_dev, n):
                 if n == 0 and busy[0]:
-                    raise usb.core.USBError("mesgul", None, errno.EBUSY)
+                    raise usb.core.USBError("busy", None, errno.EBUSY)
                 held.add(n)
 
             with self.subTest(kind), mock.patch.object(usb.util, "claim_interface", claim), \
@@ -373,10 +373,10 @@ class UsbTests(unittest.TestCase):
                     mock.patch.object(usb.util, "dispose_resources"), \
                     mock.patch.object(transport, "_open_usb", return_value=dev):
                 null = os.open("/dev/null", os.O_RDWR)
-                found = transport.Found("/yok", None, 1)
+                found = transport.Found("/nonexistent", None, 1)
                 link = transport.UsbTransport(found, dev) if kind == "usb" else transport.HidrawTransport(found, null)
                 self.assertFalse(link.basic_pad_hidden)
-                dev.kernel.add(0)  # xpad araya girip yeniden bağlandı
+                dev.kernel.add(0)  # xpad got in between and bound again
                 self.assertFalse(link.hide_basic_pad())
                 busy[0] = False
                 self.assertTrue(link.hide_basic_pad())

@@ -4,7 +4,7 @@ Documentation=file:///usr/share/doc/vader5-studio/README.md
 
 [Service]
 ExecStart=/usr/bin/vader5-studio daemon
-# Çökerse kumandayı çekirdek sürücüsüne geri verir.
+# Hands the controller back to the kernel driver after a crash.
 ExecStopPost=-/usr/bin/vader5-studio reset
 Restart=on-failure
 RestartSec=2

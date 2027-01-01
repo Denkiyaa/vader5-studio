@@ -1,4 +1,4 @@
-"""Arka plan servisi: kumandayı okur, sanal kolu besler, arayüzle soket üzerinden konuşur."""
+"""Background service: reads the controller, feeds the virtual pad and talks to the GUI over a socket."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ from .session import Session
 
 log = logging.getLogger(__name__)
 
-STALL_S = 0.25  # bu kadar rapor gelmezse basılı tuşlar bırakılır
-PAD_GRACE_S = 15.0  # kısa kopmalarda sanal kol oyundan düşmesin
+STALL_S = 0.25  # held buttons are released after this long without reports
+PAD_GRACE_S = 15.0  # keep the virtual pad in the game through short dropouts
 SCAN_S = 1.0
 HIDE_RETRY_S, HIDE_TRIES = 2.0, 15
 TRY_USB_S, TRY_HIDRAW_S = (10.0, 60.0), 10.0
@@ -44,12 +44,12 @@ class Daemon:
         self._open = opener or transport.open_transport
         self._find = finder or transport.find
         self._make_edge = make_edge
-        self.problem: str | None = None  # arayüzde gösterilen sorun kodu
+        self.problem: str | None = None  # problem code shown in the GUI
         self.config_error: str | None = None
         try:
             self.config = cfg.load(self.config_path)
         except cfg.ConfigError as e:
-            log.error("%s; varsayılanlarla başlanıyor", e)
+            log.error("%s; starting with defaults", e)
             self.config_error = str(e)
             self.config = cfg.validate({})
         self.profile: str | None = None
@@ -82,7 +82,7 @@ class Daemon:
         self.running = True
         self.watcher = games.Watcher()
 
-    # --- Çalışma ---
+    # --- Main loop ---
 
     def run(self) -> None:
         self._listen()
@@ -152,7 +152,7 @@ class Daemon:
             pass
         self.sel.close()
 
-    # --- Kumanda ---
+    # --- Controller ---
 
     def _connect(self, now: float) -> None:
         found = self._find()
@@ -163,13 +163,13 @@ class Daemon:
         wanted = self.config["general"]["transport"]
         kinds = [wanted] if wanted != "auto" else [self._works] if self._works else (
             ["usb", "hidraw"] if self._kind == "usb" else ["hidraw", "usb"])
-        if found.interface is None:  # çökme sonrası sahipsiz kalmış olabilir
+        if found.interface is None:  # may have been left unbound after a crash
             try:
                 transport.release_to_kernel(found)
             except transport.AccessDenied:
                 self.problem = "permission"
             except OSError as e:
-                log.debug("geri verme başarısız: %s", e)
+                log.debug("could not hand back to the kernel: %s", e)
             else:
                 self.problem = "starting"
             return
@@ -181,10 +181,10 @@ class Daemon:
                 self.problem = "permission"
                 continue
             except (OSError, ImportError) as e:
-                log.warning("%s bağlantısı açılamadı: %s", kind, e)
+                log.warning("could not open the %s connection: %s", kind, e)
                 self.problem = "open_failed"
                 continue
-            log.info("Bağlantı açıldı: %s", kind)
+            log.info("Connection opened: %s", kind)
             self._kind, self._opened_at, self.problem = kind, now, "silent"
             self.session = Session(link, os.path.dirname(self.config_path))
             self._led_sent = None
@@ -193,16 +193,16 @@ class Daemon:
             return
 
     def _hide_basic_pad(self, now: float) -> None:
-        """Çekirdeğin Xbox kolu görünür kaldıysa oyunlar iki kumanda görür; bir süre yeniden dene."""
+        """If the kernel's Xbox pad stayed visible, games see two controllers; keep trying for a while."""
         link = self.session.transport
         if link.basic_pad_hidden or now < self._hide_at or self._hide_tries >= HIDE_TRIES:
             return
         self._hide_tries, self._hide_at = self._hide_tries + 1, now + HIDE_RETRY_S
         if link.hide_basic_pad():
-            log.info("Temel Xbox kolu gizlendi")
+            log.info("Basic Xbox pad hidden")
 
     def _maybe_switch_transport(self, now: float) -> None:
-        """USB yolunda hiç yanıt alınamadıysa hidraw'ı da dene; çalışanı hatırla."""
+        """If USB never got a reply, try hidraw too; remember the one that works."""
         if self._works or self.config["general"]["transport"] != "auto":
             return
         limit = TRY_HIDRAW_S if self._kind == "hidraw" else TRY_USB_S[min(self._usb_tries, 1)]
@@ -223,7 +223,7 @@ class Daemon:
         self._last_state = None
 
     def _disconnect(self, reason, now: float) -> None:
-        log.info("Bağlantı kapandı: %s", reason)
+        log.info("Connection closed: %s", reason)
         self._drop_session()
         self.problem = "no_device"
         self._next_scan = now + 0.5
@@ -241,9 +241,9 @@ class Daemon:
                 self.kbm = KeyboardMouse()
             if self.pad is None:
                 self._open_pad()
-        except Exception as e:  # evdev izin sorununu kendi türüyle bildiriyor
+        except Exception as e:  # evdev reports permission problems with its own type
             if self.problem != "uinput":
-                log.error("Sanal kol oluşturulamadı: %s", e)
+                log.error("Could not create the virtual pad: %s", e)
             self.problem = "uinput"
             self._remember(states, now)
             return
@@ -252,7 +252,7 @@ class Daemon:
         gap = now - self._last_input
         count = len(states)
         for i, state in enumerate(states):
-            # Toplu gelen raporları son aralığa eşit yay; gyro ve fare hareketi düzgün kalır.
+            # Spread batched reports evenly over the last interval, so gyro and mouse motion stay smooth.
             at = now - min(gap, 0.05) * (count - 1 - i) / count
             out = self.engine.process(state, at)
             self.pad.send(out, at)
@@ -267,7 +267,7 @@ class Daemon:
         self._last_input = now
         changed = self._last_state is None or self._last_state.bits != states[-1].bits
         self._last_state = states[-1]
-        if changed or now >= self._next_push:  # tuş değişimleri makro kaydı için beklemeden gider
+        if changed or now >= self._next_push:  # button changes go out immediately, for macro recording
             self._next_push = now + INPUT_PUSH_S
             if any(c.watching for c in self.clients.values()):
                 s = states[-1]
@@ -281,7 +281,7 @@ class Daemon:
                 self.pad = self._make_edge()
                 self.pad_kind = "edge"
             except OSError as e:
-                log.warning("DualSense Edge oluşturulamadı, Xbox kolu kullanılıyor: %s", e)
+                log.warning("Could not create the DualSense Edge, using the Xbox pad: %s", e)
         if self.pad is None:
             self.pad = Pad()
             self.pad_kind = "xbox"
@@ -331,19 +331,19 @@ class Daemon:
             self._led_sent = led
             self.session.set_led(led)
 
-    # --- Profiller ---
+    # --- Profiles ---
 
     def _select_profile(self, name: str | None) -> None:
         self.profile = name
         self.engine.configure(cfg.effective(self.config, name))
-        log.info("Profil: %s", name or "Genel")
+        log.info("Profile: %s", name or "General")
 
     def _cycle_profile(self) -> None:
         names = [None, *(p["name"] for p in self.config["profiles"])]
         at = names.index(self.profile) if self.profile in names else 0
         self._select_profile(names[(at + 1) % len(names)])
 
-    # --- Arayüz ---
+    # --- GUI ---
 
     def status(self) -> dict:
         s = self.session
@@ -368,7 +368,7 @@ class Daemon:
         except OSError:
             pass
         else:
-            raise SystemExit("Vader 5 Studio servisi zaten çalışıyor.")
+            raise SystemExit("The Vader 5 Studio service is already running.")
         finally:
             probe.close()
         try:
@@ -376,7 +376,7 @@ class Daemon:
         except FileNotFoundError:
             pass
         self._server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_NONBLOCK)
-        mask = os.umask(0o177)  # yalnızca bu kullanıcı bağlanabilir
+        mask = os.umask(0o177)  # only this user can connect
         try:
             self._server.bind(self.socket_path)
         finally:
@@ -421,7 +421,7 @@ class Daemon:
             except (cfg.ConfigError, protocol.ProtocolError) as e:
                 reply = {"ok": False, "error": str(e)}
             except (KeyError, TypeError, ValueError, AttributeError) as e:
-                reply = {"ok": False, "error": f"Geçersiz istek: {e}"}
+                reply = {"ok": False, "error": f"Invalid request: {e}"}
             except OSError as e:
                 reply = {"ok": False, "error": str(e)}
             reply["id"] = request.get("id") if isinstance(request, dict) else None
@@ -469,7 +469,7 @@ class Daemon:
             self.engine.configure(cfg.effective(new, self.profile))
             self.watcher.update(new["profiles"])
             if repad:
-                self._close_pad()  # sıradaki raporda yeni türle açılır
+                self._close_pad()  # reopened with the new type on the next report
             if reopen and self.session:
                 self._works = None
                 self._kind = "usb"
@@ -478,13 +478,13 @@ class Daemon:
         elif cmd == "select_profile":
             name = request.get("name")
             if name is not None and name not in [p["name"] for p in self.config["profiles"]]:
-                raise cfg.ConfigError("Böyle bir profil yok")
+                raise cfg.ConfigError("No such profile")
             self._select_profile(name)
         elif cmd == "test_rumble":
             self._test = (int(request["strong"]), int(request["weak"]), time.monotonic() + 0.6)
         elif cmd in ("set_sleep", "set_feature", "allow_third_party"):
             if not self.session or not self.session.streaming and cmd != "allow_third_party":
-                raise cfg.ConfigError("Kumanda bağlı değil")
+                raise cfg.ConfigError("The controller is not connected")
             if cmd == "set_sleep":
                 self.session.set_sleep(int(request["minutes"]))
             elif cmd == "set_feature":
@@ -492,7 +492,7 @@ class Daemon:
             else:
                 self.session.allow_third_party()
         else:
-            raise cfg.ConfigError(f"Bilinmeyen komut: {cmd}")
+            raise cfg.ConfigError(f"Unknown command: {cmd}")
         return None
 
 
@@ -505,7 +505,7 @@ def main(verbose: bool = False) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    read_fd, write_fd = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)  # sinyal bekleyen select'i uyandırsın
+    read_fd, write_fd = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)  # let signals wake the waiting select
     signal.set_wakeup_fd(write_fd)
     daemon.sel.register(read_fd, selectors.EVENT_READ, lambda _e: os.read(read_fd, 64))
     daemon.run()

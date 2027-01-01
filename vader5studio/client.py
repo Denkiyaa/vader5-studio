@@ -1,4 +1,4 @@
-"""Arayüzün servisle konuşması ve düzenlenen ayarların durumu."""
+"""The GUI's connection to the service, and the state of the settings being edited."""
 
 from __future__ import annotations
 
@@ -62,10 +62,10 @@ class Client(QObject):
         self.connected.emit(on)
 
     def call(self, cmd: str, done=None, **args) -> None:
-        """done(hata | None, sonuç)"""
+        """done(error | None, result)"""
         if not self.online:
             if done:
-                done("Sürücü servisi çalışmıyor", None)
+                done("The driver service is not running", None)
             return
         self._waiting[self._next] = done
         self._socket.write(json.dumps({"id": self._next, "cmd": cmd, **args}).encode() + b"\n")
@@ -85,10 +85,10 @@ class Client(QObject):
 
 
 class Settings(QObject):
-    """Düzenlenen ayarlar. scope: None genel ayarlar, aksi hâlde profil adı."""
+    """The settings being edited. scope: None for the general settings, otherwise a profile name."""
 
-    changed = Signal()  # dışarıdan yüklendi ya da kapsam değişti: sayfalar kendini yenilesin
-    saved = Signal(str)  # hata iletisi; boşsa kaydedildi
+    changed = Signal()  # loaded from outside or scope changed: pages should refresh
+    saved = Signal(str)  # error message; empty means saved
 
     def __init__(self, client: Client):
         super().__init__(client)

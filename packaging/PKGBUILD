@@ -1,7 +1,8 @@
 pkgname=vader5-studio
-pkgver=1.1.1
+pkgver=1.1.2
 pkgrel=1
-pkgdesc="Flydigi Vader 5 Pro driver with a Turkish settings app: remapping, macros, gyro, rumble, lights, per-game profiles"
+pkgdesc="Flydigi Vader 5 Pro driver with a settings app: remapping, macros, gyro, rumble, lights, per-game profiles"
+url="https://github.com/Denkiyaa/vader5-studio"
 arch=('any')
 license=('GPL-3.0-or-later')
 depends=('python' 'python-evdev' 'python-pyusb' 'pyside6' 'qt6-svg' 'systemd' 'hicolor-icon-theme')

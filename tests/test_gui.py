@@ -1,4 +1,4 @@
-"""Arayüz, çalışan servise bağlı olarak (sahte kumandayla)."""
+"""The GUI connected to a running service (with a fake controller)."""
 
 import json
 import os
@@ -29,7 +29,7 @@ def until(check, timeout=5000):
     QTimer.singleShot(timeout, loop.quit)
     loop.exec()
     timer.stop()
-    assert check(), "zaman aşımı"
+    assert check(), "timed out"
 
 
 def push(page, text):
@@ -71,7 +71,7 @@ class GuiTests(unittest.TestCase):
         until(lambda: os.path.exists(path) and "KEY_LEFTCTRL+KEY_C" in open(path).read())
         with open(path) as f:
             self.assertEqual(json.load(f)["base"]["buttons"]["M3"]["action"], "key:KEY_LEFTCTRL+KEY_C")
-        push(page, "Bu tuşu sıfırla")
+        push(page, "Reset this button")
         until(lambda: rig.daemon.config["base"]["buttons"] == {})
 
     def test_controller_press_selects_button(self):
@@ -84,8 +84,8 @@ class GuiTests(unittest.TestCase):
         rig, w = self.open()
         w.side.setCurrentRow(2)
         page = w.pages[2]
-        with mock.patch.object(QInputDialog, "getText", return_value=("Kombo", True)):
-            push(page, "Yeni makro")
+        with mock.patch.object(QInputDialog, "getText", return_value=("Combo", True)):
+            push(page, "New macro")
         page.record.setChecked(True)
         for names in (("A",), ("A", "B"), ("B",), ()):
             rig.fake.state = p.Input(bits=p.bits_for(*names))
@@ -97,17 +97,17 @@ class GuiTests(unittest.TestCase):
         w.pages[1]._select("M1")
         w.pages[1].editor.kind.select("macro")
         w.pages[1].editor.kind.chosen.emit("macro")
-        until(lambda: rig.daemon.config["base"]["buttons"].get("M1", {}).get("action") == "macro:Kombo")
+        until(lambda: rig.daemon.config["base"]["buttons"].get("M1", {}).get("action") == "macro:Combo")
         w.side.setCurrentRow(2)
         with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            push(page, "Sil")
+            push(page, "Delete")
         until(lambda: rig.daemon.config["macros"] == {} and rig.daemon.config["base"]["buttons"] == {})
         self.assertEqual(w.saved.text().count("⚠"), 0)
 
     def test_profile_scope(self):
         rig, w = self.open()
-        w.settings.config["profiles"].append({"name": "Oyun", "app_id": 42, "process": "", "overrides": {}})
-        w.settings.set_scope("Oyun")
+        w.settings.config["profiles"].append({"name": "Game", "app_id": 42, "process": "", "overrides": {}})
+        w.settings.set_scope("Game")
         w.side.setCurrentRow(3)
         w.pages[3].parts["left"][1]["deadzone"].slider.setValue(20)
         until(lambda: rig.daemon.config["profiles"] and rig.daemon.config["profiles"][0]["overrides"])
@@ -140,7 +140,7 @@ class GuiTests(unittest.TestCase):
 
     def test_permission_banner(self):
         rig, w = self.open(gpa6=True, allowed=False)
-        until(lambda: w.banner_button.text() == "İzin ver")
+        until(lambda: w.banner_button.text() == "Allow")
         w.banner_button.click()
         until(lambda: w.last_status["connected"])
         until(lambda: w.banner.isHidden())
@@ -150,7 +150,7 @@ class GuiTests(unittest.TestCase):
         rig.daemon.running = False
         until(lambda: not w.client.online)
         self.assertFalse(w.stack.isEnabled())
-        self.assertEqual(w.banner_button.text(), "Sürücüyü başlat")
+        self.assertEqual(w.banner_button.text(), "Start driver")
 
     def test_tray_low_battery_once(self):
         _rig, w = self.open()
